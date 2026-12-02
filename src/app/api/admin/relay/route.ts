@@ -1,0 +1,53 @@
+import { NextResponse } from 'next/server';
+import { requireAdminSession } from '@/lib/admin-auth';
+import { getDbRelayOrderCounts, type RelayOrderCounts } from '@/lib/catalog-db';
+import { getRelayPrices, isRelayConfigured, relayKeyMode, relayWebhookSecret, RelayError } from '@/lib/relay';
+import { resolveSiteUrl } from '@/lib/site-url';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Relay Dispatch health for the admin panel: whether a key and a signing
+ * secret are set, whether Relay accepts the key right now, the shop's prices,
+ * and how many orders Relay is carrying. Never returns the key or the secret.
+ */
+export async function GET(request: Request) {
+  const authError = await requireAdminSession();
+  if (authError) return authError;
+
+  const configured = isRelayConfigured();
+  const status = {
+    configured,
+    mode: relayKeyMode(),
+    webhookSecretSet: Boolean(relayWebhookSecret()),
+    webhookUrl: `${resolveSiteUrl(request)}/api/relay/webhook`,
+    connection: { ok: false, message: configured ? '' : 'No RELAY_API_KEY on the server yet.' },
+    prices: null as Awaited<ReturnType<typeof getRelayPrices>> | null,
+    orders: null as RelayOrderCounts | null,
+    checkedAt: new Date().toISOString()
+  };
+
+  const [prices, orders] = await Promise.allSettled([
+    configured ? getRelayPrices() : Promise.reject(new RelayError('not_configured', '', 0)),
+    getDbRelayOrderCounts()
+  ]);
+
+  if (orders.status === 'fulfilled') status.orders = orders.value;
+
+  if (prices.status === 'fulfilled') {
+    status.prices = prices.value;
+    status.connection = { ok: true, message: 'Connected to Relay Dispatch.' };
+  } else if (configured) {
+    const error = prices.reason;
+    status.connection = {
+      ok: false,
+      message: error instanceof RelayError
+        ? error.code === 'invalid_key'
+          ? 'Relay refused the key. Check RELAY_API_KEY, or make a new key in Relay: Businesses → your shop → Keys.'
+          : error.message
+        : 'Relay Dispatch could not be reached.'
+    };
+  }
+
+  return NextResponse.json(status, { headers: { 'Cache-Control': 'no-store' } });
+}

@@ -12,6 +12,7 @@ import {
 } from '@/lib/catalog-db';
 import { releaseOrderStock } from '@/lib/order-pricing';
 import { adjudicatePayment, verifyPaystackTransaction } from '@/lib/paystack-server';
+import { queueRelayDispatch } from '@/lib/relay-dispatch';
 import { sendOrderSms, type SmsResult } from '@/lib/sms';
 import type { Order, PaymentVerificationSource } from '@/types/product';
 
@@ -175,6 +176,8 @@ export async function settleOrderPayment(
   // Already settled: report it and stop. Never re-verify a paid order into a
   // different state, and never charge the customer's inventory a second time.
   if (order.paymentStatus === 'paid') {
+    // A rider that failed to book earlier gets another try; a no-op otherwise.
+    queueRelayDispatch(order);
     return {
       outcome: 'paid',
       transitioned: false,
@@ -263,6 +266,9 @@ export async function settleOrderPayment(
     if (!options.skipSms) {
       smsSent = await notifyOrderOnce(current);
     }
+
+    // Same-day Accra orders: book the Relay rider once the response is out.
+    queueRelayDispatch(current);
 
     return {
       outcome: 'paid',

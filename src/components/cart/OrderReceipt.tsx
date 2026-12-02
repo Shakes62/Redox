@@ -3,13 +3,15 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { CheckIcon } from '@/components/ui/Icons';
+import { RelayLogo } from '@/components/delivery/RelayLogo';
 import { describeDelivery } from '@/lib/delivery';
 import { formatCurrency } from '@/lib/format';
 import type { CustomerReceipt } from '@/lib/order-receipt';
 import styles from './CartDrawer.module.css';
 
 export function OrderReceipt({ receipt, onDone }: { receipt: CustomerReceipt; onDone: () => void }) {
-  const delivery = describeDelivery(receipt.deliveryMethod, receipt.deliveryFee);
+  const delivery = describeDelivery(receipt.deliveryMethod, receipt.deliveryFee, { urgent: receipt.relay?.urgent });
+  const isRelay = receipt.deliveryMethod === 'relay';
 
   return (
     <>
@@ -63,9 +65,19 @@ export function OrderReceipt({ receipt, onDone }: { receipt: CustomerReceipt; on
           <div><dt>Contact</dt><dd>{receipt.customerPhone}</dd></div>
         </dl>
 
-        <p className={styles.resultFoot}>
-          Our team will reach out on <strong>{receipt.customerPhone}</strong> to confirm dispatch and delivery details.
-        </p>
+        {isRelay ? (
+          <div className={styles.relayReceipt}>
+            <RelayLogo size={15} />
+            <p>
+              A rider brings it{receipt.relay?.urgent ? ' express' : ' today'}. Live tracking link by SMS to{' '}
+              <strong>{receipt.customerPhone}</strong>.
+            </p>
+          </div>
+        ) : (
+          <p className={styles.resultFoot}>
+            Our team will reach out on <strong>{receipt.customerPhone}</strong> to confirm dispatch and delivery details.
+          </p>
+        )}
       </div>
 
       <div className={styles.checkoutFooter}>

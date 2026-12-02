@@ -54,7 +54,7 @@ test('stock and order creation commit or roll back together', async () => {
         stock_released BOOLEAN, sms_sent BOOLEAN, sms_deferred BOOLEAN NOT NULL DEFAULT FALSE, discount NUMERIC, source TEXT,
         client_request_id TEXT UNIQUE, payment_note TEXT, extras JSONB,
         delivery_method TEXT NOT NULL DEFAULT 'none', delivery_fee NUMERIC NOT NULL DEFAULT 0,
-        fulfilment_started_at TIMESTAMPTZ, auto_delivered_at TIMESTAMPTZ
+        fulfilment_started_at TIMESTAMPTZ, auto_delivered_at TIMESTAMPTZ, relay JSONB
       );
       CREATE UNIQUE INDEX orders_payment_reference_uidx ON orders (payment_reference)
         WHERE payment_reference IS NOT NULL;
@@ -63,7 +63,7 @@ test('stock and order creation commit or roll back together', async () => {
     await db.exec(confirmSql);
     await db.exec(editSql);
     await db.exec(undoSql);
-    for (const [slug, inventory] of [['a', 1], ['b', 0], ['c', 1], ['d', 2], ['e', 2], ['f', 1], ['g', 2]]) {
+    for (const [slug, inventory] of [['a', 1], ['b', 0], ['c', 1], ['d', 2], ['e', 2], ['f', 1], ['g', 2], ['h', 3]]) {
       await db.query('INSERT INTO products (id, slug, variants) VALUES ($1, $1, $2::jsonb)', [
         slug, JSON.stringify([{ color: 'Black', size: 'M', inventory, stockStatus: inventory ? 'in_stock' : 'out_of_stock' }])
       ]);
@@ -104,6 +104,14 @@ test('stock and order creation commit or roll back together', async () => {
     assert.equal(urgent.delivery_method, 'urgent');
     assert.equal(Number(urgent.delivery_fee), 25);
     assert.equal(Number(urgent.price), 125);
+    assert.equal((await db.query("SELECT relay FROM orders WHERE client_request_id='urgent-order'")).rows[0].relay, null,
+      'non-Relay orders carry no Relay record');
+
+    const relayRecord = { area: 'East Legon', urgent: false, quotedPrice: 34, zone: 'zone2', minutes: 52 };
+    await create('relay-order', [line('h')], 'h', { price: 134, deliveryMethod: 'relay', deliveryFee: 34, relay: relayRecord });
+    const relayRow = (await db.query("SELECT delivery_method, relay FROM orders WHERE client_request_id='relay-order'")).rows[0];
+    assert.equal(relayRow.delivery_method, 'relay');
+    assert.deepEqual(relayRow.relay, relayRecord, 'the Relay drop-off is saved with the order');
 
     await create('awaiting-payment', [line('g')], 'g', { source: 'admin', paymentStatus: 'unpaid' });
     assert.equal((await db.query("SELECT variants->0->>'inventory' AS stock FROM products WHERE slug='g'")).rows[0].stock, '2');

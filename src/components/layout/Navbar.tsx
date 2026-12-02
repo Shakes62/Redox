@@ -11,8 +11,10 @@ import { getCartTotals, useCartStore } from '@/store/cart.store';
 import { useWishlistStore } from '@/store/wishlist.store';
 import styles from './Navbar.module.css';
 
-const NAV_LINKS = [
+const NAV_LINKS: { href: string; label: string; soon?: boolean }[] = [
   { href: '/shop', label: 'Shop' },
+  // Pre-order is announced but not open yet: a small red dot beside it, on desktop and in the phone menu.
+  { href: '/preorder', label: 'Pre-order', soon: true },
   { href: '/track-order', label: 'Track order' },
   { href: '/contact', label: 'Contact' }
 ];
@@ -88,6 +90,7 @@ export function Navbar() {
                 key={link.href}
               >
                 {link.label}
+                {link.soon ? <span aria-label=" (coming soon)" className={styles.soonDot} role="img" /> : null}
               </Link>
             ))}
           </div>
@@ -155,7 +158,10 @@ export function Navbar() {
             key={link.href}
             style={{ transitionDelay: mobileOpen ? `${50 + index * 30}ms` : '0ms' }}
           >
-            <span>{link.label}</span>
+            <span className={styles.mobileLinkLabel}>
+              {link.label}
+              {'soon' in link && link.soon ? <span aria-label=" (coming soon)" className={styles.soonDot} role="img" /> : null}
+            </span>
             <ChevronRightIcon className={styles.mobileLinkArrow} />
           </Link>
         ))}

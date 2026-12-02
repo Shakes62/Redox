@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { isAdminSessionValid, getAdminSessionToken } from '@/lib/admin-auth';
 import { reconcilePendingPayments } from '@/lib/payment-service';
 import { deliverDueDbOrders } from '@/lib/catalog-db';
+import { sweepRelayDeliveries } from '@/lib/relay-dispatch';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -51,7 +52,9 @@ async function run(request: Request) {
 
   try {
     const summary = await reconcilePendingPayments({ limit: 50 });
-    return NextResponse.json({ success: true, summary, autoDelivered: autoDelivered.length });
+    // After payments, so orders rescued just now get their Relay rider too.
+    const relay = await sweepRelayDeliveries({ limit: 25 });
+    return NextResponse.json({ success: true, summary, autoDelivered: autoDelivered.length, relay });
   } catch (error: any) {
     console.error('Scheduled payment reconciliation failed:', error);
     return NextResponse.json({ error: 'Reconciliation failed.' }, { status: 500 });

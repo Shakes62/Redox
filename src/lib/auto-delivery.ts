@@ -35,16 +35,23 @@ export function nextFulfilmentStartedAt(
   return nowIso;
 }
 
-/** When the order is (or was) due to be marked Delivered. Null when no clock is running. */
-export function autoDeliveryDueAt(order: Pick<Order, 'status' | 'fulfilmentStartedAt'>): Date | null {
+type ClockedOrder = Pick<Order, 'status' | 'fulfilmentStartedAt'> & { relay?: { deliveryId?: string } };
+
+/**
+ * When the order is (or was) due to be marked Delivered. Null when no clock is
+ * running — including while a Relay rider has it, since Relay reports the real
+ * handover itself.
+ */
+export function autoDeliveryDueAt(order: ClockedOrder): Date | null {
   if (!isInFulfilment(order.status) || !order.fulfilmentStartedAt) return null;
+  if (order.relay?.deliveryId) return null;
   const started = new Date(order.fulfilmentStartedAt).getTime();
   if (!Number.isFinite(started)) return null;
   return new Date(started + AUTO_DELIVER_AFTER_MS);
 }
 
 export function isAutoDeliveryDue(
-  order: Pick<Order, 'status' | 'fulfilmentStartedAt'>,
+  order: ClockedOrder,
   now: Date = new Date()
 ): boolean {
   const due = autoDeliveryDueAt(order);

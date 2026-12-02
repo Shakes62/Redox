@@ -67,7 +67,7 @@ test('orders in Processing or Shipped for 24 hours are marked Delivered by the d
         discount NUMERIC, source TEXT, client_request_id TEXT UNIQUE, payment_note TEXT,
         extras JSONB, delivery_method TEXT NOT NULL DEFAULT 'none',
         delivery_fee NUMERIC NOT NULL DEFAULT 0, created_at TIMESTAMPTZ DEFAULT NOW(),
-        fulfilment_started_at TIMESTAMPTZ, auto_delivered_at TIMESTAMPTZ
+        fulfilment_started_at TIMESTAMPTZ, auto_delivered_at TIMESTAMPTZ, relay JSONB
       );
     `);
     await db.exec(setStatusSql);
@@ -126,6 +126,18 @@ test('orders in Processing or Shipped for 24 hours are marked Delivered by the d
     assert.equal((await row(notDue)).status, 'Shipped');
     assert.equal((await row(cancelled)).status, 'Cancelled', 'a stray clock outside fulfilment is ignored');
     assert.deepEqual(await deliverDue(), [], 'running again changes nothing');
+
+    // A Relay rider reports the real handover, so the clock never guesses it.
+    const withRider = await insert('Pending');
+    await setStatus(withRider, 'Shipped');
+    await ageClock(withRider, 40);
+    await db.query(`UPDATE orders SET relay = '{"area":"Osu","deliveryId":"dl_1","status":"on_the_way"}'::jsonb WHERE id = $1`, [withRider]);
+    const awaitingRider = await insert('Pending');
+    await setStatus(awaitingRider, 'Processing');
+    await ageClock(awaitingRider, 40);
+    await db.query(`UPDATE orders SET relay = '{"area":"Osu"}'::jsonb WHERE id = $1`, [awaitingRider]);
+    assert.deepEqual(await deliverDue(), [awaitingRider], 'only the order with no rider booked is auto-delivered');
+    assert.equal((await row(withRider)).status, 'Shipped');
 
     // Exactly at the 24-hour mark it goes.
     await ageClock(notDue, 24);

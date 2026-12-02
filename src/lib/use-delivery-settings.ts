@@ -3,8 +3,11 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_DELIVERY_SETTINGS, normalizeDeliverySettings, type DeliverySettings } from '@/lib/delivery';
 
+/** Until the server says otherwise, Relay stays hidden: it shows only when switched on and connected. */
+const INITIAL: DeliverySettings = { ...DEFAULT_DELIVERY_SETTINGS, relay: { ...DEFAULT_DELIVERY_SETTINGS.relay, enabled: false } };
+
 export function useDeliverySettings() {
-  const [settings, setSettings] = useState<DeliverySettings>(DEFAULT_DELIVERY_SETTINGS);
+  const [settings, setSettings] = useState<DeliverySettings>(INITIAL);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {

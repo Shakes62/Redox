@@ -20,7 +20,8 @@ const nextConfig = {
     return [
       { source: '/assets/icons/redoxlogo.jpg', destination: '/assets/icons/redoxlogo.png', permanent: true },
       { source: '/assets/images/logo/redox-mark.svg', destination: '/icon1?brand=2', permanent: true },
-      { source: '/favicon.svg', destination: '/icon1?brand=2', permanent: true }
+      { source: '/favicon.svg', destination: '/icon1?brand=2', permanent: true },
+      { source: '/pre-order', destination: '/preorder', permanent: true }
     ];
   },
   async headers() {
@@ -33,7 +34,8 @@ const nextConfig = {
       // The SMS gateway is deliberately absent: connect-src governs browser fetches,
       // and reaching Hubtel from the client would mean shipping it our credentials.
       "connect-src 'self' https://api.cloudinary.com https://api.paystack.co https://checkout.paystack.com",
-      "frame-src 'self' https://checkout.paystack.com https://js.paystack.co",
+      // Relay Dispatch's live rider map, shown on the track-order page.
+      "frame-src 'self' https://checkout.paystack.com https://js.paystack.co https://track.shabs.dev",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'"

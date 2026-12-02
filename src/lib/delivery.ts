@@ -13,8 +13,42 @@ export type GhanaRegion = (typeof GHANA_REGIONS)[number];
  * - `standard`  free delivery to a bus station (unlisted town, eligible region).
  * - `urgent`    priority station delivery, charged on top.
  * - `none`      no scheduled option; the team calls to arrange delivery.
+ * - `relay`     same-day rider across Greater Accra, booked with Relay Dispatch.
  */
-export type DeliveryMethod = 'none' | 'standard' | 'urgent' | 'location';
+export type DeliveryMethod = 'none' | 'standard' | 'urgent' | 'location' | 'relay';
+
+export const RELAY_DELIVERY_LABEL = 'Relay same-day';
+export const RELAY_EXPRESS_LABEL = 'Relay express';
+
+/** How the shop uses Relay Dispatch. The API key itself lives in the server's environment. */
+export interface RelaySettings {
+  /** Offer Relay to Accra customers at checkout (shown first). */
+  enabled: boolean;
+  /** Book the rider as soon as the payment is confirmed. */
+  autoDispatch: boolean;
+  /** Offer Relay's express option, for its flat urgent fee. */
+  urgent: boolean;
+}
+
+export const DEFAULT_RELAY_SETTINGS: RelaySettings = { enabled: true, autoDispatch: true, urgent: true };
+
+/**
+ * Whether paid Relay orders get a rider booked on their own. Off whenever the
+ * shop has switched Relay off, so "off" really means no new riders; deliveries
+ * already on the road carry on and keep reporting their status.
+ */
+export function relayAutoBookingOn(settings: Pick<DeliverySettings, 'relay'>): boolean {
+  return settings.relay.enabled && settings.relay.autoDispatch;
+}
+
+export function normalizeRelaySettings(value: unknown): RelaySettings {
+  const input = value && typeof value === 'object' ? (value as Partial<Record<keyof RelaySettings, unknown>>) : {};
+  return {
+    enabled: input.enabled !== false,
+    autoDispatch: input.autoDispatch !== false,
+    urgent: input.urgent !== false
+  };
+}
 
 export const FREE_STATION_DELIVERY_LABEL = 'Free Delivery to Station';
 export const URGENT_STATION_DELIVERY_LABEL = 'Urgent Delivery to Station';
@@ -59,6 +93,8 @@ export interface DeliverySettings {
   allowUnlisted: boolean;
   /** Offer customers "Find the closest place to me" using their phone's location. */
   useLocation: boolean;
+  /** Relay Dispatch for Greater Accra. To customers, `enabled` also means the server holds a key. */
+  relay: RelaySettings;
 }
 
 export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
@@ -66,7 +102,8 @@ export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
   urgentFee: 0,
   locations: [],
   allowUnlisted: true,
-  useLocation: true
+  useLocation: true,
+  relay: DEFAULT_RELAY_SETTINGS
 };
 
 const REGION_SET = new Set<string>(GHANA_REGIONS);
@@ -148,7 +185,8 @@ export function normalizeDeliverySettings(value: unknown): DeliverySettings {
     urgentFee: Number.isFinite(fee) && fee > 0 ? roundMoney(Math.min(fee, MAX_DELIVERY_FEE)) : 0,
     locations,
     allowUnlisted: input.allowUnlisted !== false,
-    useLocation: input.useLocation !== false
+    useLocation: input.useLocation !== false,
+    relay: normalizeRelaySettings(input.relay)
   };
 }
 
@@ -250,8 +288,19 @@ export function quoteCheckoutDelivery(
 }
 
 /** Customer- and admin-facing wording for how an order is delivered. */
-export function describeDelivery(method: DeliveryMethod | undefined, fee = 0): { label: string; detail: string } {
+export function describeDelivery(
+  method: DeliveryMethod | undefined,
+  fee = 0,
+  options: { urgent?: boolean } = {}
+): { label: string; detail: string } {
   switch (method) {
+    case 'relay':
+      return {
+        label: options.urgent ? RELAY_EXPRESS_LABEL : RELAY_DELIVERY_LABEL,
+        detail: options.urgent
+          ? 'Express rider across Accra. Tracking link by SMS.'
+          : 'Same-day rider across Accra. Tracking link by SMS.'
+      };
     case 'urgent':
       return { label: URGENT_STATION_DELIVERY_LABEL, detail: 'Priority delivery. Our team will confirm the earliest time.' };
     case 'standard':
@@ -264,5 +313,5 @@ export function describeDelivery(method: DeliveryMethod | undefined, fee = 0): {
 }
 
 export function normalizeDeliveryMethod(value: unknown): DeliveryMethod {
-  return value === 'urgent' || value === 'standard' || value === 'location' ? value : 'none';
+  return value === 'urgent' || value === 'standard' || value === 'location' || value === 'relay' ? value : 'none';
 }

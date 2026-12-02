@@ -2,12 +2,15 @@ import { NextResponse } from 'next/server';
 import { rateLimit, requestKey } from '@/lib/rate-limit';
 import { createDbOrderWithStock, findDbOrderByPaymentRef, type NewOrderInput } from '@/lib/catalog-db';
 import { isDbConfigured } from '@/lib/db';
-import { quoteCheckoutDelivery } from '@/lib/delivery';
+import { quoteDeliveryForCheckout } from '@/lib/checkout-delivery';
 import { getDeliverySettings } from '@/lib/delivery-settings-db';
 import { priceOrderDraft } from '@/lib/order-pricing';
 import { directOrderSchema, toRequestedLines } from '@/lib/order-schema';
 import { toCustomerReceipt } from '@/lib/order-receipt';
 import { notifyOrderOnce, settleOrderPayment } from '@/lib/payment-service';
+import { queueRelayDispatch, syncRelayOrder } from '@/lib/relay-dispatch';
+import { isRelayActive, relayHasLiveMap } from '@/lib/relay-shared';
+import type { Order } from '@/types/product';
 import { adjudicatePayment, verifyPaystackTransaction } from '@/lib/paystack-server';
 
 export const dynamic = 'force-dynamic';
@@ -76,12 +79,10 @@ export async function POST(request: Request) {
     }
 
     const draft = pricing.draft;
-    const delivery = quoteCheckoutDelivery({
-      locationId: orderData.deliveryLocationId,
-      region: orderData.shippingCity,
-      requested: orderData.deliveryMethod
-    }, await getDeliverySettings());
-    if (delivery.error) return NextResponse.json({ error: delivery.error }, { status: 400 });
+    const delivery = await quoteDeliveryForCheckout(orderData, await getDeliverySettings());
+    if (delivery.error) {
+      return NextResponse.json({ error: delivery.error, code: delivery.code }, { status: delivery.status || 400 });
+    }
     const grandTotal = Math.round((draft.grandTotal + delivery.fee) * 100) / 100;
 
     // 2. For a card order arriving here, confirm the money before recording it.
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
         serviceCharge: draft.serviceCharge,
         deliveryMethod: delivery.method,
         deliveryFee: delivery.fee,
+        relay: delivery.relay,
         price: grandTotal,
         customerName: orderData.customerName,
         customerPhone: orderData.customerPhone,
@@ -168,6 +170,7 @@ export async function POST(request: Request) {
     // 5. CONFIRMATION SMS — awaited, because a detached promise is not guaranteed
     // to finish once a serverless function has already returned its response.
     const smsSent = await notifyOrderOnce(order);
+    queueRelayDispatch(order);
 
     return NextResponse.json({
       success: true,
@@ -192,10 +195,20 @@ export async function GET(request: Request) {
     }
 
     const { getDbOrderByPublicReference } = await import('@/lib/catalog-db');
-    const order = await getDbOrderByPublicReference(query);
+    let order: Order | undefined = await getDbOrderByPublicReference(query);
 
     if (!order) {
       return NextResponse.json({ error: 'No active order found with this reference.' }, { status: 404 });
+    }
+
+    // A rider on the road: ask Relay for the latest if we have not heard lately.
+    const relay = order.relay;
+    if (relay?.deliveryId && isRelayActive(relay.status)) {
+      const syncedAt = relay.syncedAt ? new Date(relay.syncedAt).getTime() : 0;
+      if (Date.now() - syncedAt > 30_000) {
+        const synced = await syncRelayOrder(order, 4_000);
+        if (synced.ok && synced.order) order = synced.order;
+      }
     }
 
     const { getDbOrderProductImages } = await import('@/lib/catalog-db');
@@ -226,6 +239,21 @@ export async function GET(request: Request) {
         serviceCharge: order.serviceCharge,
         deliveryMethod: order.deliveryMethod || 'none',
         deliveryFee: order.deliveryFee || 0,
+        // The tracking link itself is left out: it shows the customer's handover
+        // code, and order numbers are easy to guess. See /api/orders/relay-live.
+        relay: order.relay ? {
+          area: order.relay.area,
+          urgent: order.relay.urgent,
+          booked: Boolean(order.relay.deliveryId),
+          ref: order.relay.ref,
+          status: order.relay.status,
+          rider: order.relay.rider || null,
+          eta: order.relay.eta || null,
+          failedReason: order.relay.failedReason || null,
+          receivedBy: order.relay.receivedBy || null,
+          updatedAt: order.relay.updatedAt,
+          liveMap: relayHasLiveMap(order.relay.status) && Boolean(order.relay.trackingUrl)
+        } : undefined,
         extras: order.extras,
         discount: order.discount,
         price: order.price,

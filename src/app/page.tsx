@@ -1,5 +1,6 @@
 import { ShopGrid } from '@/components/commerce/ShopGrid';
 import { Hero, type HeroLook, type HeroProduct } from '@/components/home/Hero';
+import { PreorderTeaser } from '@/components/home/PreorderTeaser';
 import { PrintBand, type PrintShot } from '@/components/home/PrintBand';
 import { Steps } from '@/components/home/Steps';
 import { TypeTiles, type TypeTile } from '@/components/home/TypeTiles';
@@ -115,6 +116,7 @@ export default async function HomePage() {
       <Hero looks={looks} product={heroProduct} />
       <TypeTiles tiles={typeTiles(products)} />
       <Steps bulkMin={bulkMins.length ? Math.min(...bulkMins) : null} />
+      <PreorderTeaser />
       <WeightScale items={weightItems(products)} />
       <ShopGrid id="shop" products={products} />
       {/* Decorative, so any colour photo will do — sold out or not. */}

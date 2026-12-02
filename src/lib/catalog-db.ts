@@ -16,6 +16,7 @@ import {
 import { SERVICE_CHARGE_RATE } from '@/lib/format';
 import { normalizeWholesaleRule } from '@/lib/wholesale';
 import { normalizeDeliveryMethod } from '@/lib/delivery';
+import { parseRelayInfo, type RelayOrderInfo } from '@/lib/relay-shared';
 import {
   AUTO_DELIVER_AFTER_HOURS,
   isAutoDeliveryDue,
@@ -844,7 +845,8 @@ async function ensureOrdersSchema(): Promise<void> {
       await sql`
         ALTER TABLE orders
           ADD COLUMN IF NOT EXISTS delivery_method VARCHAR(20) NOT NULL DEFAULT 'none',
-          ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(10, 2) NOT NULL DEFAULT 0
+          ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(10, 2) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS relay JSONB
       `;
 
       // Automatic delivery (see lib/auto-delivery.ts). `fulfilment_started_at`
@@ -902,6 +904,8 @@ async function ensureOrdersSchema(): Promise<void> {
           WHERE orders.status IN ('Processing', 'Shipped')
             AND orders.fulfilment_started_at IS NOT NULL
             AND orders.fulfilment_started_at <= NOW() - make_interval(hours => p_hours)
+            -- A booked Relay rider reports the real handover; never guess it.
+            AND (orders.relay IS NULL OR orders.relay->>'deliveryId' IS NULL)
           RETURNING orders.id;
         END;
         $fn$;
@@ -1098,7 +1102,7 @@ async function ensureOrdersSchema(): Promise<void> {
             amount_paid, payment_channel, paystack_transaction_id, last_verified_at,
             payment_verified_by, gateway_response, stock_reserved, stock_released,
             sms_sent, sms_deferred, discount, source, client_request_id, payment_note, extras,
-            delivery_method, delivery_fee, fulfilment_started_at
+            delivery_method, delivery_fee, fulfilment_started_at, relay
           ) VALUES (
             p_order->>'productId', p_order->>'productName', p_order->>'productSlug',
             p_order->>'selectedColor', p_order->>'selectedSize', (p_order->>'price')::NUMERIC,
@@ -1118,7 +1122,8 @@ async function ensureOrdersSchema(): Promise<void> {
             COALESCE(p_order->>'source', 'web'), p_order->>'clientRequestId',
             p_order->>'paymentNote', COALESCE(p_order->'extras', '[]'::jsonb),
             COALESCE(p_order->>'deliveryMethod', 'none'), COALESCE((p_order->>'deliveryFee')::NUMERIC, 0),
-            CASE WHEN COALESCE(p_order->>'status', 'Pending') IN ('Processing', 'Shipped') THEN NOW() END
+            CASE WHEN COALESCE(p_order->>'status', 'Pending') IN ('Processing', 'Shipped') THEN NOW() END,
+            CASE WHEN jsonb_typeof(p_order->'relay') = 'object' THEN p_order->'relay' END
           ) RETURNING *;
         END;
         $fn$;
@@ -1432,6 +1437,7 @@ function mapOrderRow(row: any): Order {
     serviceCharge,
     deliveryMethod: normalizeDeliveryMethod(row.delivery_method),
     deliveryFee: Number(row.delivery_fee) || 0,
+    relay: parseRelayInfo(row.relay),
     extras: parseOrderExtras(row.extras),
     discount: row.discount != null ? Number(row.discount) : 0,
     price,
@@ -2205,6 +2211,139 @@ export async function setDbOrderStatus(id: number, status: string): Promise<Orde
   await ensureOrdersSchema();
   const rows = await sql`SELECT * FROM set_order_status(${id}::INTEGER, ${status}::TEXT)`;
   return rows.length > 0 ? mapOrderRow(rows[0]) : undefined;
+}
+
+// ── Relay Dispatch ────────────────────────────────────────────────
+
+export interface RelayUpdateGuard {
+  /** Only apply while the order has no delivery yet, or this same one. */
+  deliveryId?: string;
+  /** Relay's `updated_at` for this change: anything newer already stored wins. */
+  updatedAt?: string;
+}
+
+/**
+ * Merges a change into an order's Relay record.
+ *
+ * Status updates can arrive out of order and more than once, so a change older
+ * than the one already stored, or about a different delivery, is dropped and
+ * `undefined` comes back. Without a guard the change always applies.
+ */
+export async function updateDbOrderRelay(
+  id: number,
+  patch: Partial<RelayOrderInfo>,
+  guard: RelayUpdateGuard = {}
+): Promise<Order | undefined> {
+  if (!isDbConfigured) {
+    const order = sandboxOrders.find((candidate) => candidate.id === id);
+    if (!order?.relay) return undefined;
+    if (guard.deliveryId && order.relay.deliveryId && order.relay.deliveryId !== guard.deliveryId) return undefined;
+    if (guard.updatedAt && order.relay.updatedAt && order.relay.updatedAt > guard.updatedAt) return undefined;
+    order.relay = parseRelayInfo({ ...order.relay, ...patch }) || order.relay;
+    return order;
+  }
+
+  await ensureOrdersSchema();
+  const deliveryId = guard.deliveryId ?? null;
+  const updatedAt = guard.updatedAt ?? null;
+  const rows = await sql`
+    UPDATE orders SET relay = COALESCE(relay, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
+    WHERE id = ${id}
+      AND relay IS NOT NULL
+      AND (${deliveryId}::TEXT IS NULL OR relay->>'deliveryId' IS NULL OR relay->>'deliveryId' = ${deliveryId}::TEXT)
+      AND (${updatedAt}::TEXT IS NULL OR relay->>'updatedAt' IS NULL OR relay->>'updatedAt' <= ${updatedAt}::TEXT)
+    RETURNING *
+  `;
+  return rows[0] ? mapOrderRow(rows[0]) : undefined;
+}
+
+/** Paid Relay orders whose rider was never booked (Relay was down, or auto-booking is off). */
+export async function listDbRelayOrdersToDispatch(limit: number, lastAttemptBefore: string): Promise<Order[]> {
+  if (!isDbConfigured) {
+    return sandboxOrders.filter((order) =>
+      order.deliveryMethod === 'relay' && order.paymentStatus === 'paid' && order.relay && !order.relay.deliveryId &&
+      ['Pending', 'Processing'].includes(order.status) &&
+      (!order.relay.lastAttemptAt || order.relay.lastAttemptAt < lastAttemptBefore)
+    ).slice(0, limit);
+  }
+
+  await ensureOrdersSchema();
+  const rows = await sql`
+    SELECT * FROM orders
+    WHERE delivery_method = 'relay'
+      AND payment_status = 'paid'
+      AND status IN ('Pending', 'Processing')
+      AND relay IS NOT NULL
+      AND relay->>'deliveryId' IS NULL
+      AND created_at > NOW() - INTERVAL '7 days'
+      AND (relay->>'lastAttemptAt' IS NULL OR relay->>'lastAttemptAt' < ${lastAttemptBefore})
+    ORDER BY created_at ASC
+    LIMIT ${limit}
+  `;
+  return rows.map(mapOrderRow);
+}
+
+export interface RelayOrderCounts {
+  /** Riders booked and not yet finished. */
+  onTheRoad: number;
+  /** Paid Relay orders with no rider booked yet. */
+  waiting: number;
+  /** Relay orders handed over in the last 30 days. */
+  delivered: number;
+}
+
+/** A quick health check for the admin: what Relay is carrying right now. */
+export async function getDbRelayOrderCounts(): Promise<RelayOrderCounts> {
+  const finished = ['delivered', 'returned', 'cancelled'];
+  if (!isDbConfigured) {
+    const relayOrders = sandboxOrders.filter((order) => order.deliveryMethod === 'relay' && order.relay);
+    return {
+      onTheRoad: relayOrders.filter((order) => order.relay?.deliveryId && !finished.includes(order.relay.status || '')).length,
+      waiting: relayOrders.filter((order) => !order.relay?.deliveryId && order.paymentStatus === 'paid' && ['Pending', 'Processing'].includes(order.status)).length,
+      delivered: relayOrders.filter((order) => order.relay?.status === 'delivered').length
+    };
+  }
+
+  await ensureOrdersSchema();
+  const rows = await sql`
+    SELECT
+      COUNT(*) FILTER (
+        WHERE relay->>'deliveryId' IS NOT NULL
+          AND COALESCE(relay->>'status', 'received') NOT IN ('delivered', 'returned', 'cancelled')
+      )::INTEGER AS on_the_road,
+      COUNT(*) FILTER (
+        WHERE relay->>'deliveryId' IS NULL AND payment_status = 'paid' AND status IN ('Pending', 'Processing')
+      )::INTEGER AS waiting,
+      COUNT(*) FILTER (WHERE relay->>'status' = 'delivered')::INTEGER AS delivered
+    FROM orders
+    WHERE delivery_method = 'relay' AND relay IS NOT NULL AND created_at > NOW() - INTERVAL '30 days'
+  `;
+  const row = rows[0] || {};
+  return { onTheRoad: Number(row.on_the_road) || 0, waiting: Number(row.waiting) || 0, delivered: Number(row.delivered) || 0 };
+}
+
+/** Booked deliveries still on the road that have not heard from Relay recently. */
+export async function listDbActiveRelayOrders(limit: number, syncedBefore: string): Promise<Order[]> {
+  const finished = ['delivered', 'returned', 'cancelled'];
+  if (!isDbConfigured) {
+    return sandboxOrders.filter((order) =>
+      order.relay?.deliveryId && !finished.includes(order.relay.status || '') &&
+      (!order.relay.syncedAt || order.relay.syncedAt < syncedBefore)
+    ).slice(0, limit);
+  }
+
+  await ensureOrdersSchema();
+  const rows = await sql`
+    SELECT * FROM orders
+    WHERE relay IS NOT NULL
+      AND relay->>'deliveryId' IS NOT NULL
+      AND COALESCE(relay->>'status', 'received') NOT IN ('delivered', 'returned', 'cancelled')
+      AND (relay->>'syncedAt' IS NULL OR relay->>'syncedAt' < ${syncedBefore})
+      AND created_at > NOW() - INTERVAL '30 days'
+    ORDER BY relay->>'syncedAt' ASC NULLS FIRST
+    LIMIT ${limit}
+  `;
+  return rows.map(mapOrderRow);
 }
 
 /** Atomically claims one shipping SMS while the order is still shipped. */

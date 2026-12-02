@@ -17,6 +17,8 @@ export interface CustomerReceipt {
   serviceCharge: number;
   deliveryFee: number;
   deliveryMethod: DeliveryMethod;
+  /** Same-day Accra delivery with a Relay Dispatch rider. */
+  relay?: { area: string; urgent: boolean };
   /** Printing, customisation and the like — the customer paid for these too. */
   extras: OrderExtra[];
   discount: number;
@@ -110,6 +112,7 @@ export function toCustomerReceipt(order: Order): CustomerReceipt {
     serviceCharge: order.serviceCharge,
     deliveryFee: order.deliveryFee || 0,
     deliveryMethod: order.deliveryMethod || 'none',
+    ...(order.relay ? { relay: { area: order.relay.area, urgent: order.relay.urgent } } : {}),
     extras: order.extras,
     discount: order.discount,
     price: order.price,

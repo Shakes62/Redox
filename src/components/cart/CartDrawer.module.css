@@ -1365,3 +1365,224 @@ select.input {
   color: var(--fg-2);
   font-size: 0.84rem;
 }
+
+/* ── Delivery type: Accra (Relay) or other ─────────────── */
+.modeTiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.modeTile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-height: 112px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--fg);
+  padding: 12px;
+  text-align: left;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-snap) var(--ease-out);
+}
+
+.modeTile:hover {
+  border-color: var(--border-strong);
+}
+
+.modeTile:active {
+  transform: scale(0.985);
+}
+
+.modeTileOn,
+.modeTileOn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.modeTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.modeIcon {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--fg-2);
+}
+
+.modeTileOn .modeIcon {
+  color: var(--accent-text);
+}
+
+.modeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+
+.modeTile strong {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.modeTile small {
+  color: var(--fg-2);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+/* ── Relay picker ───────────────────────────────────────── */
+.relayLocate {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.88rem;
+  font-weight: 650;
+  padding: 0 14px;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.relayLocate svg {
+  color: var(--accent-text);
+}
+
+.relayLocate:hover:not(:disabled) {
+  border-color: var(--fg);
+}
+
+.relayLocate:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.outsideNote,
+.relayDown {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: 12px 14px;
+}
+
+.outsideNote p,
+.relayDown p {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: 0.9rem;
+}
+
+.outsideNote strong {
+  color: var(--fg);
+}
+
+.outsideNote .changeButton {
+  justify-self: start;
+}
+
+.relayDown {
+  margin-top: var(--space-4);
+}
+
+.relayDown > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.inlineLink {
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.optional {
+  color: var(--fg-3);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.relayFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  color: var(--fg-3);
+  font-size: 0.78rem;
+  padding-top: var(--space-3);
+}
+
+.relayFoot [role='img'] {
+  color: var(--fg);
+}
+
+.relayFootNote {
+  margin-left: auto;
+}
+
+.reviewRelay {
+  margin-right: auto;
+  margin-left: 10px;
+  color: var(--fg);
+  letter-spacing: -0.045em;
+  text-transform: none;
+}
+
+.relayReceipt {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--fg);
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.relayReceipt p {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.relayReceipt strong {
+  color: var(--fg);
+}

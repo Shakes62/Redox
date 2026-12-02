@@ -25,7 +25,21 @@ export interface CheckoutCustomer {
   deliveryMethod?: 'standard' | 'urgent';
   /** A town from the merchant's list; the server prices it. */
   deliveryLocationId?: string;
+  /** A Greater Accra town for a Relay rider; the server asks Relay for the price. */
+  relayArea?: string;
+  relayDigital?: string;
   expectedDeliveryFee?: number;
+}
+
+/** A refused checkout, with the server's reason code when it gave one. */
+export class CheckoutError extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'CheckoutError';
+    this.code = code;
+  }
 }
 
 export interface CheckoutLine {
@@ -173,6 +187,8 @@ export async function startCheckout(
       shippingCity: customer.city,
       deliveryMethod: customer.deliveryMethod,
       deliveryLocationId: customer.deliveryLocationId,
+      relayArea: customer.relayArea,
+      relayDigital: customer.relayDigital,
       expectedDeliveryFee: customer.expectedDeliveryFee,
       items: lines,
       clientRequestId
@@ -182,7 +198,10 @@ export async function startCheckout(
   const data = await response.json().catch(() => null);
 
   if (!response.ok || !data?.success) {
-    throw new Error(data?.error || 'We could not start your checkout. Please try again.');
+    throw new CheckoutError(
+      data?.error || 'We could not start your checkout. Please try again.',
+      typeof data?.code === 'string' ? data.code : undefined
+    );
   }
 
   return data as CheckoutSession;

@@ -1,0 +1,38 @@
+/* Relay Dispatch wordmark: tight, heavy, with a square red full stop. */
+.logo {
+  display: inline-flex;
+  align-items: baseline;
+  color: inherit;
+  font-family: var(--font-body);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sym {
+  width: 1.18em;
+  height: 0.9em;
+  flex-shrink: 0;
+  align-self: baseline;
+  margin-right: 0.3em;
+  overflow: visible;
+}
+
+.dot {
+  display: inline-block;
+  width: 0.2em;
+  height: 0.2em;
+  margin-left: 0.04em;
+  background: #d72638;
+}
+
+.badge {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full, 999px);
+  background: var(--surface);
+  color: var(--fg);
+}

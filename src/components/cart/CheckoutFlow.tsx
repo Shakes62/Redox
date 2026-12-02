@@ -3,9 +3,12 @@
 import Image from 'next/image';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
-import { CheckIcon, ChevronLeftIcon, LockIcon } from '@/components/ui/Icons';
+import { CheckIcon, ChevronLeftIcon, LightningIcon, LockIcon, MapPinIcon } from '@/components/ui/Icons';
 import { DeliveryPicker } from '@/components/cart/DeliveryPicker';
+import { RelayPicker, type RelayPatch } from '@/components/cart/RelayPicker';
+import { RelayBadge, RelayLogo } from '@/components/delivery/RelayLogo';
 import {
+  CheckoutError,
   confirmPayment,
   forgetPendingCheckout,
   reportCheckoutClosed,
@@ -24,7 +27,9 @@ import {
 import { formatCurrency } from '@/lib/format';
 import type { CustomerReceipt } from '@/lib/order-receipt';
 import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
+import { normalizeGhanaPostAddress, type RelayAreaOption } from '@/lib/relay-shared';
 import { useDeliverySettings } from '@/lib/use-delivery-settings';
+import { useRelayCatalog } from '@/lib/use-relay-catalog';
 import { effectiveUnitPrice } from '@/lib/wholesale';
 import { getCartTotals, type CartItem } from '@/store/cart.store';
 import styles from './CartDrawer.module.css';
@@ -39,15 +44,21 @@ interface Details {
 }
 
 interface DeliveryForm {
+  /** Accra same-day with a Relay rider, or the shop's own places and stations. */
+  mode: 'relay' | 'standard';
   locationId: string;
   /** The customer's town is not on the merchant's list. */
   unlisted: boolean;
   region: string;
   address: string;
   speed: 'standard' | 'urgent';
+  /** Relay's name for the customer's Accra town. */
+  relayArea: string;
+  /** Optional GhanaPost GPS address for the rider. */
+  relayDigital: string;
 }
 
-type Errors = Partial<Record<keyof Details | 'location' | 'region' | 'address', string>>;
+type Errors = Partial<Record<keyof Details | 'location' | 'region' | 'address' | 'relayArea' | 'relayDigital', string>>;
 
 interface CheckoutFlowProps {
   items: CartItem[];
@@ -64,7 +75,16 @@ interface CheckoutFlowProps {
 function readSaved(): { details: Details; delivery: DeliveryForm } {
   const blank = {
     details: { fullName: '', phone: '', email: '' },
-    delivery: { locationId: '', unlisted: false, region: '', address: '', speed: 'standard' as const }
+    delivery: {
+      mode: 'relay' as DeliveryForm['mode'],
+      locationId: '',
+      unlisted: false,
+      region: '',
+      address: '',
+      speed: 'standard' as const,
+      relayArea: '',
+      relayDigital: ''
+    }
   };
   try {
     const saved = JSON.parse(localStorage.getItem(SAVED_DETAILS_KEY) || 'null');
@@ -74,6 +94,10 @@ function readSaved(): { details: Details; delivery: DeliveryForm } {
       details: { fullName: text(saved.fullName), phone: text(saved.phone), email: text(saved.email) },
       delivery: {
         ...blank.delivery,
+        // Accra same-day comes first, unless this customer chose otherwise last time.
+        mode: saved.mode === 'standard' || (!saved.mode && (saved.locationId || saved.unlisted)) ? 'standard' : 'relay',
+        relayArea: text(saved.relayArea).slice(0, 120),
+        relayDigital: text(saved.relayDigital).slice(0, 20),
         locationId: text(saved.locationId),
         unlisted: saved.unlisted === true,
         region: (GHANA_REGIONS as readonly string[]).includes(saved.region) ? saved.region : '',
@@ -117,6 +141,23 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
   const firstRender = useRef(true);
 
   const { settings, loading: deliveryLoading } = useDeliverySettings();
+  // Set when the shop switches Relay off while this checkout is open.
+  const [relayWentOff, setRelayWentOff] = useState(false);
+  const relayAllowed = !deliveryLoading && settings.relay.enabled && !relayWentOff;
+  const relayCatalog = useRelayCatalog(relayAllowed);
+  const relayEnabled = relayAllowed && !relayCatalog.unavailable;
+  const [remotePick, setRemotePick] = useState<RelayAreaOption | null>(null);
+  const isRelay = relayEnabled && delivery.mode === 'relay';
+  const relayOption = useMemo(() => {
+    if (!delivery.relayArea) return null;
+    return relayCatalog.areas.find((area) => area.area === delivery.relayArea)
+      || (remotePick?.area === delivery.relayArea ? remotePick : null);
+  }, [delivery.relayArea, relayCatalog.areas, remotePick]);
+  const relayExpress = settings.relay.urgent && relayCatalog.urgentFee > 0;
+  const relayUrgent = isRelay && relayExpress && delivery.speed === 'urgent';
+  const relayFee = relayOption
+    ? Math.round((relayOption.price + (relayUrgent ? relayCatalog.urgentFee : 0)) * 100) / 100
+    : 0;
   const locations = useMemo(() => activeLocations(settings), [settings]);
   const hasLocations = locations.length > 0;
   const regionMode = !hasLocations || (delivery.unlisted && settings.allowUnlisted);
@@ -130,8 +171,8 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     ),
     [regionMode, location?.id, delivery.region, delivery.speed, settings]
   );
-  const placeChosen = regionMode ? Boolean(delivery.region) : Boolean(location);
-  const deliveryFee = placeChosen && !quote.error ? quote.fee : 0;
+  const placeChosen = isRelay ? Boolean(relayOption) : regionMode ? Boolean(delivery.region) : Boolean(location);
+  const deliveryFee = isRelay ? relayFee : placeChosen && !quote.error ? quote.fee : 0;
 
   const { totalItems, subtotal, serviceCharge, orderTotal, quantityByProductSlug } = getCartTotals(items);
   const total = Math.round((orderTotal + deliveryFee) * 100) / 100;
@@ -162,8 +203,35 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
   const updateDelivery = (patch: Partial<DeliveryForm>) => {
     setDelivery((current) => ({ ...current, ...patch }));
     setServerError('');
-    setErrors((current) => ({ ...current, location: undefined, region: undefined, ...(patch.address !== undefined ? { address: undefined } : {}) }));
+    setErrors((current) => ({
+      ...current,
+      location: undefined,
+      region: undefined,
+      relayArea: undefined,
+      ...(patch.address !== undefined ? { address: undefined } : {}),
+      ...(patch.relayDigital !== undefined ? { relayDigital: undefined } : {})
+    }));
   };
+
+  const updateRelay = ({ relayOption: picked, ...rest }: RelayPatch) => {
+    if (picked !== undefined) {
+      setRemotePick(picked);
+      updateDelivery({ ...rest, relayArea: picked?.area || '' });
+    } else {
+      updateDelivery(rest);
+    }
+  };
+
+  const switchMode = (mode: DeliveryForm['mode']) => {
+    if (mode === delivery.mode) return;
+    updateDelivery({ mode, speed: 'standard' });
+    setErrors((current) => ({ ...current, address: undefined, relayDigital: undefined }));
+  };
+
+  /** Relay riders call Ghana numbers; checked before the customer reaches payment. */
+  const relayPhoneProblem = isRelay && !isValidGhanaPhone(formatGhanaPhone(details.phone))
+    ? 'Accra delivery needs a Ghana phone number for the rider. Tap Back and update your phone.'
+    : '';
 
   const validateDetails = (): Errors => {
     const next: Errors = {};
@@ -175,6 +243,15 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
 
   const validateDelivery = (): Errors => {
     const next: Errors = {};
+    if (isRelay) {
+      if (!relayOption) {
+        next.relayArea = 'Choose your area in Accra.';
+      } else {
+        if (delivery.address.trim().length < 5) next.address = 'Tell the rider how to find you (at least 5 characters).';
+        if (normalizeGhanaPostAddress(delivery.relayDigital) === null) next.relayDigital = 'Use the format GA-123-4567, or leave it empty.';
+      }
+      return next;
+    }
     if (regionMode && !delivery.region) next.region = 'Choose your region.';
     if (!regionMode && !location) next.location = 'Choose your town or city.';
     // The address box appears once a place is chosen, so only ask for it then.
@@ -192,8 +269,12 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
 
   const next = () => {
     const found = step === 0 ? validateDetails() : validateDelivery();
-    if (step === 1 && quote.error && placeChosen) {
+    if (step === 1 && !isRelay && quote.error && placeChosen) {
       setServerError(quote.error);
+      return;
+    }
+    if (step === 1 && relayPhoneProblem && Object.keys(found).length === 0) {
+      setServerError(relayPhoneProblem);
       return;
     }
     setErrors(found);
@@ -245,8 +326,12 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
       goTo(problems.fullName || problems.phone || problems.email ? 0 : 1);
       return;
     }
-    if (quote.error) {
+    if (!isRelay && quote.error) {
       setServerError(quote.error);
+      return;
+    }
+    if (relayPhoneProblem) {
+      setServerError(relayPhoneProblem);
       return;
     }
 
@@ -255,16 +340,28 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     setStage('Reserving your items…');
     saveDetails(details, delivery);
 
-    const customer: CheckoutCustomer = {
+    const contact = {
       fullName: details.fullName.trim(),
       phone: details.phone.trim(),
       email: details.email.trim(),
-      address: delivery.address.trim(),
-      city: location ? locationLabel(location) : delivery.region,
-      deliveryMethod: delivery.speed,
-      deliveryLocationId: location?.id,
-      expectedDeliveryFee: quote.fee
+      address: delivery.address.trim()
     };
+    const customer: CheckoutCustomer = isRelay && relayOption
+      ? {
+          ...contact,
+          city: `${relayOption.area}, Greater Accra`,
+          deliveryMethod: relayUrgent ? 'urgent' : 'standard',
+          relayArea: relayOption.area,
+          relayDigital: normalizeGhanaPostAddress(delivery.relayDigital) || undefined,
+          expectedDeliveryFee: relayFee
+        }
+      : {
+          ...contact,
+          city: location ? locationLabel(location) : delivery.region,
+          deliveryMethod: delivery.speed,
+          deliveryLocationId: location?.id,
+          expectedDeliveryFee: quote.fee
+        };
 
     let session: CheckoutSession;
     try {
@@ -278,9 +375,18 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
         quantity: item.quantity
       })));
     } catch (error) {
-      setServerError(error instanceof Error ? error.message : 'We could not start your checkout. Please try again.');
       setPaying(false);
       setStage('');
+      if (error instanceof CheckoutError && error.code === 'relay_unavailable') {
+        // Relay was switched off after this page loaded: nothing was charged,
+        // so show the shop's other options and let the customer pick again.
+        setRelayWentOff(true);
+        setDelivery((current) => ({ ...current, mode: 'standard', speed: 'standard' }));
+        goTo(1);
+        window.setTimeout(() => setServerError('Accra same-day delivery just went off. Please choose a delivery option below.'), 0);
+        return;
+      }
+      setServerError(error instanceof Error ? error.message : 'We could not start your checkout. Please try again.');
       return;
     }
 
@@ -306,8 +412,8 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     }, { fromCart });
   };
 
-  const deliveryWords = describeDelivery(placeChosen ? quote.method : undefined, deliveryFee);
-  const deliveryPriceText = !placeChosen ? 'Choose location' : deliveryFee > 0 ? formatCurrency(deliveryFee) : 'Free';
+  const deliveryWords = describeDelivery(placeChosen ? (isRelay ? 'relay' : quote.method) : undefined, deliveryFee, { urgent: relayUrgent });
+  const deliveryPriceText = !placeChosen ? (isRelay ? 'Choose area' : 'Choose location') : deliveryFee > 0 ? formatCurrency(deliveryFee) : 'Free';
 
   const field = (
     key: keyof Details,
@@ -375,6 +481,52 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
           {step === 1 && (
             <section aria-labelledby="checkout-step-title">
               <h3 className={styles.stepTitle} id="checkout-step-title" ref={headingRef} tabIndex={-1}>Where should we deliver?</h3>
+
+              {relayEnabled && (
+                <div aria-label="Delivery type" className={styles.modeTiles} role="radiogroup">
+                  <button
+                    aria-checked={isRelay}
+                    className={`${styles.modeTile} ${isRelay ? styles.modeTileOn : ''}`}
+                    onClick={() => switchMode('relay')}
+                    role="radio"
+                    type="button"
+                  >
+                    <span className={styles.modeTop}>
+                      <RelayBadge size={36} />
+                      <span className={styles.modeBadge}><LightningIcon size={11} /> Fastest</span>
+                    </span>
+                    <strong>Accra</strong>
+                    <small>Same-day{relayCatalog.fromPrice ? ` · from ${formatCurrency(relayCatalog.fromPrice).replace(/\.00$/, '')}` : ''}</small>
+                  </button>
+                  <button
+                    aria-checked={!isRelay}
+                    className={`${styles.modeTile} ${!isRelay ? styles.modeTileOn : ''}`}
+                    onClick={() => switchMode('standard')}
+                    role="radio"
+                    type="button"
+                  >
+                    <span className={styles.modeTop}>
+                      <span aria-hidden="true" className={styles.modeIcon}><MapPinIcon size={18} /></span>
+                    </span>
+                    <strong>Other delivery</strong>
+                    <small>Any town in Ghana</small>
+                  </button>
+                </div>
+              )}
+
+              {isRelay ? (
+                <RelayPicker
+                  address={delivery.address}
+                  catalog={relayCatalog}
+                  digital={delivery.relayDigital}
+                  errors={errors}
+                  onChange={updateRelay}
+                  onUseOther={() => switchMode('standard')}
+                  option={relayOption}
+                  speed={delivery.speed}
+                  urgentAllowed={settings.relay.urgent}
+                />
+              ) : (
               <DeliveryPicker
                 address={delivery.address}
                 errors={errors}
@@ -389,6 +541,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                 settings={settings}
                 speed={delivery.speed}
               />
+              )}
             </section>
           )}
 
@@ -433,15 +586,19 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
               <div className={styles.reviewCard}>
                 <div className={styles.reviewHead}>
                   <span>Delivery</span>
+                  {isRelay && <RelayLogo className={styles.reviewRelay} size={12} />}
                   <button className={styles.editButton} disabled={paying} onClick={() => goTo(1)} type="button">Edit</button>
                 </div>
                 <p className={styles.reviewText}>
-                  {location ? locationLabel(location) : delivery.region}<br />
+                  {isRelay ? `${relayOption?.area || delivery.relayArea}, Greater Accra` : location ? locationLabel(location) : delivery.region}<br />
                   {delivery.address}
+                  {isRelay && normalizeGhanaPostAddress(delivery.relayDigital) ? <> · {normalizeGhanaPostAddress(delivery.relayDigital)}</> : null}
                 </p>
                 <p className={styles.reviewMuted}>
                   {deliveryWords.label} · {deliveryPriceText}
-                  {quote.method === 'location' && location?.note ? ` · ${location.note}` : quote.method !== 'location' ? ` · ${deliveryWords.detail}` : ''}
+                  {isRelay
+                    ? relayOption?.minutes ? ` · ~${relayOption.minutes} min ride` : ''
+                    : quote.method === 'location' && location?.note ? ` · ${location.note}` : quote.method !== 'location' ? ` · ${deliveryWords.detail}` : ''}
                 </p>
               </div>
             </section>

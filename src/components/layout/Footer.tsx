@@ -8,6 +8,7 @@ import styles from './Footer.module.css';
 
 const LINKS = [
   { href: '/shop', label: 'Shop' },
+  { href: '/preorder', label: 'Pre-order' },
   { href: '/track-order', label: 'Track order' },
   { href: '/size-guide', label: 'Size guide' },
   { href: '/contact', label: 'Contact' }

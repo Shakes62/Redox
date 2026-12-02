@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import {
   claimDbOrderShippedSms,
   deleteDbOrder,
@@ -25,6 +25,14 @@ import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
 import { sendShippedSms } from '@/lib/sms';
 import { priceOrderDraft } from '@/lib/order-pricing';
 import { adminOrderEditSchema, resolveDiscount, sumOrderExtras } from '@/lib/order-schema';
+import {
+  cancelRelayForOrder,
+  dispatchRelayForOrder,
+  queueRelayDispatch,
+  refreshStaleRelayDeliveries,
+  syncRelayOrder
+} from '@/lib/relay-dispatch';
+import { canCancelRelay } from '@/lib/relay-shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +44,9 @@ export async function GET() {
 
   try {
     const orders = await getDbOrders();
+    // Riders on the road whose status updates may have been missed get a quiet
+    // refresh after this response; the next refresh of the panel shows it.
+    after(() => refreshStaleRelayDeliveries({ limit: 10, staleMs: 2 * 60_000 }));
     return NextResponse.json({ success: true, orders, summary: summarise(orders) });
   } catch (error: any) {
     console.error('API admin orders GET error:', error);
@@ -181,6 +192,7 @@ export async function POST(request: Request) {
       if (transition.transitioned && transition.order && body?.notifyCustomer !== false) {
         smsSent = await notifyOrderOnce(transition.order);
       }
+      if (transition.order) queueRelayDispatch(transition.order);
 
       return NextResponse.json({
         success: true,
@@ -275,6 +287,19 @@ export async function POST(request: Request) {
       });
     }
 
+    // ── Relay Dispatch rider ──────────────────────────────────────
+    if (action === 'relayDispatch' || action === 'relayRefresh' || action === 'relayCancel') {
+      const result = action === 'relayDispatch'
+        ? await dispatchRelayForOrder(orderId, { rebook: true })
+        : action === 'relayRefresh'
+          ? await syncRelayOrder(order)
+          : await cancelRelayForOrder(order, String(body?.reason || '').trim() || undefined);
+      return NextResponse.json(
+        { success: result.ok, message: result.message, order: result.order || order, ...(result.ok ? {} : { error: result.message }) },
+        { status: result.ok ? 200 : 409 }
+      );
+    }
+
     // ── Fulfilment status ─────────────────────────────────────────
     if (action === 'updateStatus') {
       const status = String(body?.status || '');
@@ -287,7 +312,15 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Unsupported order status.' }, { status: 400 });
       }
 
-      const updated = await setDbOrderStatus(orderId, status);
+      let updated = await setDbOrderStatus(orderId, status);
+
+      // A cancelled order should not leave a rider heading to the shop.
+      let relayNote = '';
+      if (status === 'Cancelled' && updated?.relay?.deliveryId && canCancelRelay(updated.relay.status)) {
+        const cancelled = await cancelRelayForOrder(updated, 'Order cancelled by the shop');
+        relayNote = ` ${cancelled.message}`;
+        if (cancelled.order) updated = cancelled.order;
+      }
 
       let shippedSmsSent: boolean | undefined;
       let shippedSmsReason: string | undefined;
@@ -318,7 +351,7 @@ export async function POST(request: Request) {
               : 'Order marked as shipped, but the shipping SMS was not accepted. Check the SMS gateway and retry.'
           : shippedSmsSent === true
             ? 'Order marked as shipped. Shipping SMS accepted by the gateway.'
-            : 'Order status updated successfully.',
+            : `Order status updated successfully.${relayNote}`,
         shippedSmsSent,
         shippedSmsReason,
         order: shippedSmsSent === undefined ? updated : await getDbOrderById(orderId)

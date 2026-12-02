@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { rateLimit, requestKey } from '@/lib/rate-limit';
 import { createDbOrderWithStock, findDbOrderByClientRequestId, rebrandDbOrderReference } from '@/lib/catalog-db';
 import { isDbConfigured } from '@/lib/db';
-import { quoteCheckoutDelivery } from '@/lib/delivery';
+import { quoteDeliveryForCheckout } from '@/lib/checkout-delivery';
 import { getDeliverySettings } from '@/lib/delivery-settings-db';
 import { priceOrderDraft } from '@/lib/order-pricing';
 import { checkoutInitSchema, toRequestedLines } from '@/lib/order-schema';
@@ -104,12 +104,10 @@ export async function POST(request: Request) {
     }
 
     const draft = pricing.draft;
-    const delivery = quoteCheckoutDelivery({
-      locationId: input.deliveryLocationId,
-      region: input.shippingCity,
-      requested: input.deliveryMethod
-    }, await getDeliverySettings());
-    if (delivery.error) return NextResponse.json({ error: delivery.error }, { status: 400 });
+    const delivery = await quoteDeliveryForCheckout(input, await getDeliverySettings());
+    if (delivery.error) {
+      return NextResponse.json({ error: delivery.error, code: delivery.code }, { status: delivery.status || 400 });
+    }
     if (input.expectedDeliveryFee !== undefined && Math.abs(input.expectedDeliveryFee - delivery.fee) > 0.001) {
       return NextResponse.json({ error: 'Delivery options changed. Refresh the page to see the current price before paying.' }, { status: 409 });
     }
@@ -133,6 +131,7 @@ export async function POST(request: Request) {
         serviceCharge: draft.serviceCharge,
         deliveryMethod: delivery.method,
         deliveryFee: delivery.fee,
+        relay: delivery.relay,
         price: grandTotal,
         customerName: input.customerName,
         customerPhone: input.customerPhone,

@@ -110,6 +110,27 @@
   color: var(--fg);
 }
 
+/* Announced, not open yet. */
+.soonDot {
+  width: 7px;
+  height: 7px;
+  margin: -10px 0 0 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.mobileLinkLabel {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mobileLinkLabel .soonDot {
+  width: 8px;
+  height: 8px;
+  margin: -16px 0 0 5px;
+}
+
 .navLinkActive,
 .navLinkActive:hover {
   background: var(--inverse-bg);

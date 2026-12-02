@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatCurrency } from '@/lib/format';
 import { describeDelivery, type DeliveryMethod } from '@/lib/delivery';
+import { isRelayActive } from '@/lib/relay-shared';
+import { RelayTrackCard, type TrackedRelay } from './RelayTrackCard';
 import styles from './TrackOrder.module.css';
 
 interface TrackedItem {
@@ -26,6 +28,7 @@ interface TrackedOrder {
   serviceCharge?: number;
   deliveryMethod?: DeliveryMethod;
   deliveryFee?: number;
+  relay?: TrackedRelay;
 }
 
 const STEPS = ['Placed', 'Processing', 'Shipped', 'Delivered'];
@@ -47,6 +50,8 @@ export function TrackOrder() {
   const [error, setError] = useState('');
   const [order, setOrder] = useState<TrackedOrder | null>(null);
 
+  const [activeRef, setActiveRef] = useState('');
+
   const lookupOrder = useCallback(async (reference: string) => {
     const trimmed = reference.trim();
     if (!trimmed) {
@@ -63,6 +68,7 @@ export function TrackOrder() {
         throw new Error(data?.error || 'We could not find that order. Check the reference and try again.');
       }
       setOrder(data.order);
+      setActiveRef(trimmed);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Order tracking is unavailable. Please try again.');
     } finally {
@@ -76,6 +82,20 @@ export function TrackOrder() {
     setRefInput(fromUrl);
     void lookupOrder(fromUrl);
   }, [lookupOrder]);
+
+  // While a Relay rider is on the move, keep the status fresh without a reload.
+  const relayMoving = Boolean(order?.relay?.booked && isRelayActive(order.relay.status));
+  useEffect(() => {
+    if (!relayMoving || !activeRef) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void fetch(`/api/orders?ref=${encodeURIComponent(activeRef)}`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => { if (data?.order) setOrder(data.order); })
+        .catch(() => { /* The next tick tries again. */ });
+    }, 45_000);
+    return () => window.clearInterval(timer);
+  }, [relayMoving, activeRef]);
 
   const currentStep = order ? progressIndex(order.status) : -1;
 
@@ -109,7 +129,10 @@ export function TrackOrder() {
               <p className={styles.note}>If you have paid, your status will update after confirmation. Please do not pay again.</p>
             )}
           </div>
-          {currentStep >= 0 && (
+          {order.relay && (
+            <RelayTrackCard orderRef={activeRef || `RD-${order.id}`} paid={order.paymentStatus === 'paid'} relay={order.relay} />
+          )}
+          {currentStep >= 0 && !order.relay?.booked && (
             <details className={styles.details}>
               <summary>Delivery progress <span aria-hidden="true">+</span></summary>
               <ol className={styles.steps}>
@@ -136,8 +159,8 @@ export function TrackOrder() {
               {order.deliveryMethod && order.deliveryMethod !== 'none' && (
                 <div className={styles.line}>
                   <div>
-                    <strong>{describeDelivery(order.deliveryMethod, order.deliveryFee).label}</strong>
-                    <small>{describeDelivery(order.deliveryMethod, order.deliveryFee).detail}</small>
+                    <strong>{describeDelivery(order.deliveryMethod, order.deliveryFee, { urgent: order.relay?.urgent }).label}</strong>
+                    <small>{describeDelivery(order.deliveryMethod, order.deliveryFee, { urgent: order.relay?.urgent }).detail}</small>
                   </div>
                   <span>{order.deliveryFee ? formatCurrency(order.deliveryFee) : 'Free'}</span>
                 </div>

@@ -16,17 +16,18 @@ import { formatCurrency } from '@/lib/format';
 import { hasCoordinates } from '@/lib/places';
 import { DeliveryPlaceFinder } from './DeliveryPlaceFinder';
 import { DeliveryPlacesList } from './DeliveryPlacesList';
+import { RelaySettingsSection } from './RelaySettingsSection';
 import styles from './DeliverySettingsPanel.module.css';
 
 const STATION_REGIONS = GHANA_REGIONS.filter((region) => region !== 'Greater Accra');
 
-type Section = 'places' | 'checkout' | 'station';
+type Section = 'relay' | 'places' | 'checkout' | 'station';
 
 export function DeliverySettingsPanel() {
   const [settings, setSettings] = useState<DeliverySettings>(DEFAULT_DELIVERY_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [section, setSection] = useState<Section>('places');
+  const [section, setSection] = useState<Section>('relay');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pinTarget, setPinTarget] = useState<DeliveryLocation | null>(null);
   const [toast, setToast] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -137,6 +138,7 @@ export function DeliverySettingsPanel() {
   const fees = live.map((location) => location.fee);
 
   const sections: { key: Section; label: string }[] = [
+    { key: 'relay', label: `Relay · Accra (${settings.relay.enabled ? 'on' : 'off'})` },
     { key: 'places', label: `Delivery places (${settings.locations.length})` },
     { key: 'checkout', label: 'Checkout options' },
     { key: 'station', label: 'Station delivery' }
@@ -175,6 +177,10 @@ export function DeliverySettingsPanel() {
         <p className={toast.tone === 'ok' ? styles.toastOk : styles.toastError} role="status">
           {toast.tone === 'ok' ? '✓ ' : ''}{toast.text}
         </p>
+      )}
+
+      {section === 'relay' && (
+        <RelaySettingsSection busyId={busyId} persist={persist} settings={settings} />
       )}
 
       {section === 'places' && (
@@ -252,6 +258,7 @@ export function DeliverySettingsPanel() {
           <div className={styles.previewBox}>
             <span className={styles.label}>What customers see on the delivery step</span>
             <ol>
+              {settings.relay.enabled && <li>Accra: same-day with Relay Dispatch (shown first)</li>}
               {settings.useLocation && live.some(hasCoordinates) && <li>📍 Find the closest place to me</li>}
               <li>Search or pick from {live.length} {live.length === 1 ? 'place' : 'places'}{settings.locations.some((location) => location.featured && location.active) ? ' (★ popular ones first)' : ''}</li>
               {settings.allowUnlisted && <li>My town isn’t listed → choose region</li>}

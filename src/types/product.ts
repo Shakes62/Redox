@@ -1,4 +1,5 @@
 import type { DeliveryMethod } from '@/lib/delivery';
+import type { RelayOrderInfo } from '@/lib/relay-shared';
 
 export type ProductCategory = string;
 
@@ -151,6 +152,8 @@ export interface Order {
   /** Delivery charge: a listed town's price, plus any urgent surcharge. Zero for free delivery. */
   deliveryFee?: number;
   deliveryMethod?: DeliveryMethod;
+  /** Relay Dispatch booking for a same-day Accra delivery (`deliveryMethod: 'relay'`). */
+  relay?: RelayOrderInfo;
   /** Non-product charges: printing, customisation, delivery. Empty for web orders. */
   extras: OrderExtra[];
   /**
