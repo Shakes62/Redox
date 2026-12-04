@@ -213,6 +213,30 @@ export function DeliverySettingsPanel() {
 
           <div className={styles.optionCard}>
             <div>
+              <strong>Other delivery</strong>
+              <p>
+                Show the shop&apos;s listed places and regional delivery options at checkout. Turn this on when you are ready to accept them.
+                When it is off, customers see Relay Dispatch and the GH₵10 Outside Accra station option only.
+              </p>
+            </div>
+            <button
+              aria-pressed={settings.otherDeliveryEnabled}
+              className={`${styles.switch} ${settings.otherDeliveryEnabled ? styles.switchOn : ''}`}
+              disabled={busyId === 'other-delivery'}
+              onClick={() => persist(
+                { ...settings, otherDeliveryEnabled: !settings.otherDeliveryEnabled },
+                settings.otherDeliveryEnabled ? 'Other delivery is now hidden from checkout.' : 'Other delivery is now available at checkout.',
+                'other-delivery'
+              )}
+              type="button"
+            >
+              <span className={styles.switchKnob} />
+              <span className={styles.switchLabel}>{settings.otherDeliveryEnabled ? 'On' : 'Off'}</span>
+            </button>
+          </div>
+
+          <div className={styles.optionCard}>
+            <div>
               <strong>📍 “Find the closest place to me”</strong>
               <p>
                 Customers tap once and their phone suggests your nearest delivery places, with the distance and price.
@@ -259,9 +283,9 @@ export function DeliverySettingsPanel() {
             <span className={styles.label}>What customers see on the delivery step</span>
             <ol>
               {settings.relay.enabled && <li>Accra: same-day with Relay Dispatch (shown first)</li>}
-              {settings.useLocation && live.some(hasCoordinates) && <li>📍 Find the closest place to me</li>}
-              <li>Search or pick from {live.length} {live.length === 1 ? 'place' : 'places'}{settings.locations.some((location) => location.featured && location.active) ? ' (★ popular ones first)' : ''}</li>
-              {settings.allowUnlisted && <li>My town isn’t listed → choose region</li>}
+              {settings.otherDeliveryEnabled && settings.useLocation && live.some(hasCoordinates) && <li>📍 Find the closest place to me</li>}
+              {settings.otherDeliveryEnabled && <li>Search or pick from {live.length} {live.length === 1 ? 'place' : 'places'}{settings.locations.some((location) => location.featured && location.active) ? ' (★ popular ones first)' : ''}</li>}
+              {settings.otherDeliveryEnabled && settings.allowUnlisted && <li>My town isn’t listed → choose region</li>}
               <li>Outside Greater Accra: nearest bus station, GH₵10 only</li>
             </ol>
           </div>

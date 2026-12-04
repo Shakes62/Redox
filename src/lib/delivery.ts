@@ -94,6 +94,8 @@ export interface DeliverySettings {
    * the team), exactly as before locations existed.
    */
   allowUnlisted: boolean;
+  /** Show the shop's listed places and regional delivery route at checkout. */
+  otherDeliveryEnabled: boolean;
   /** Offer customers "Find the closest place to me" using their phone's location. */
   useLocation: boolean;
   /** Relay Dispatch for Greater Accra. To customers, `enabled` also means the server holds a key. */
@@ -105,6 +107,7 @@ export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
   urgentFee: 0,
   locations: [],
   allowUnlisted: true,
+  otherDeliveryEnabled: false,
   useLocation: true,
   relay: DEFAULT_RELAY_SETTINGS
 };
@@ -188,6 +191,7 @@ export function normalizeDeliverySettings(value: unknown): DeliverySettings {
     urgentFee: Number.isFinite(fee) && fee > 0 ? roundMoney(Math.min(fee, MAX_DELIVERY_FEE)) : 0,
     locations,
     allowUnlisted: input.allowUnlisted !== false,
+    otherDeliveryEnabled: input.otherDeliveryEnabled === true,
     useLocation: input.useLocation !== false,
     relay: normalizeRelaySettings(input.relay)
   };

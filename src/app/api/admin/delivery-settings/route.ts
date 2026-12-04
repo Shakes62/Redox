@@ -26,6 +26,7 @@ const settingsSchema = z.object({
   // Optional so an older admin tab that only knows about regions cannot wipe the list.
   locations: z.array(locationSchema).max(MAX_DELIVERY_LOCATIONS).optional(),
   allowUnlisted: z.boolean().optional(),
+  otherDeliveryEnabled: z.boolean().optional(),
   useLocation: z.boolean().optional(),
   relay: z.object({ enabled: z.boolean(), autoDispatch: z.boolean(), urgent: z.boolean() }).optional()
 });
@@ -56,6 +57,7 @@ export async function PUT(request: Request) {
       urgentFee: parsed.data.urgentFee,
       locations: parsed.data.locations ?? current.locations,
       allowUnlisted: parsed.data.allowUnlisted ?? current.allowUnlisted,
+      otherDeliveryEnabled: parsed.data.otherDeliveryEnabled ?? current.otherDeliveryEnabled,
       useLocation: parsed.data.useLocation ?? current.useLocation,
       relay: parsed.data.relay ?? current.relay
     }));

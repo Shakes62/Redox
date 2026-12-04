@@ -55,6 +55,15 @@ export async function quoteDeliveryForCheckout(
     };
   }
 
+  if (!input.relayArea && !settings.otherDeliveryEnabled) {
+    return {
+      method: 'none',
+      fee: 0,
+      shippingCity: input.shippingCity,
+      error: 'Other delivery is turned off. Choose Relay Dispatch or outside Accra station delivery.'
+    };
+  }
+
   if (!input.relayArea) {
     return quoteCheckoutDelivery({
       locationId: input.deliveryLocationId,

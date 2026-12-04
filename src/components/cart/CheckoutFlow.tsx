@@ -154,8 +154,9 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
   const relayCatalog = useRelayCatalog(relayAllowed);
   const relayEnabled = relayAllowed && !relayCatalog.unavailable;
   const [remotePick, setRemotePick] = useState<RelayAreaOption | null>(null);
-  const isRelay = relayEnabled && delivery.mode === 'relay';
-  const isOutsideAccra = delivery.mode === 'outside-accra';
+  const isRelay = relayEnabled && (delivery.mode === 'relay' || (!settings.otherDeliveryEnabled && delivery.mode === 'standard'));
+  const isOtherDelivery = settings.otherDeliveryEnabled && (delivery.mode === 'standard' || (delivery.mode === 'relay' && !relayEnabled));
+  const isOutsideAccra = delivery.mode === 'outside-accra' || (!settings.otherDeliveryEnabled && !relayEnabled);
   const relayOption = useMemo(() => {
     if (!delivery.relayArea) return null;
     return relayCatalog.areas.find((area) => area.area === delivery.relayArea)
@@ -183,12 +184,12 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     ? Boolean(relayOption)
     : isOutsideAccra
       ? Boolean(delivery.region && delivery.station.trim().length >= 5)
-      : regionMode ? Boolean(delivery.region) : Boolean(location);
+      : isOtherDelivery ? (regionMode ? Boolean(delivery.region) : Boolean(location)) : false;
   const deliveryFee = isRelay
     ? relayFee
     : isOutsideAccra
       ? placeChosen ? OUTSIDE_ACCRA_STATION_DELIVERY_FEE : 0
-      : placeChosen && !quote.error ? quote.fee : 0;
+      : isOtherDelivery && placeChosen && !quote.error ? quote.fee : 0;
 
   const { totalItems, subtotal, serviceCharge, orderTotal, quantityByProductSlug } = getCartTotals(items);
   const total = Math.round((orderTotal + deliveryFee) * 100) / 100;
@@ -290,7 +291,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
 
   const next = () => {
     const found = step === 0 ? validateDetails() : validateDelivery();
-    if (step === 1 && !isRelay && !isOutsideAccra && quote.error && placeChosen) {
+    if (step === 1 && isOtherDelivery && quote.error && placeChosen) {
       setServerError(quote.error);
       return;
     }
@@ -347,7 +348,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
       goTo(problems.fullName || problems.phone || problems.email ? 0 : 1);
       return;
     }
-    if (!isRelay && !isOutsideAccra && quote.error) {
+    if (isOtherDelivery && quote.error) {
       setServerError(quote.error);
       return;
     }
@@ -384,13 +385,20 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
             outsideAccraStation: true,
             expectedDeliveryFee: OUTSIDE_ACCRA_STATION_DELIVERY_FEE
           }
-        : {
+      : isOtherDelivery
+        ? {
           ...contact,
           city: location ? locationLabel(location) : delivery.region,
           deliveryMethod: delivery.speed,
           deliveryLocationId: location?.id,
           expectedDeliveryFee: quote.fee
-        };
+        }
+        : {
+            ...contact,
+            city: delivery.region,
+            outsideAccraStation: true,
+            expectedDeliveryFee: OUTSIDE_ACCRA_STATION_DELIVERY_FEE
+          };
 
     let session: CheckoutSession;
     try {
@@ -534,19 +542,21 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                     <small>Same-day{relayCatalog.fromPrice ? ` · from ${formatCurrency(relayCatalog.fromPrice).replace(/\.00$/, '')}` : ''}</small>
                   </button>
                 )}
-                <button
-                  aria-checked={!isRelay && !isOutsideAccra}
-                  className={`${styles.modeTile} ${!isRelay && !isOutsideAccra ? styles.modeTileOn : ''}`}
-                  onClick={() => switchMode('standard')}
-                  role="radio"
-                  type="button"
-                >
-                  <span className={styles.modeTop}>
-                    <span aria-hidden="true" className={styles.modeIcon}><MapPinIcon size={18} /></span>
-                  </span>
-                  <strong>Other delivery</strong>
-                  <small>Our listed places and regional options</small>
-                </button>
+                {settings.otherDeliveryEnabled && (
+                  <button
+                    aria-checked={isOtherDelivery}
+                    className={`${styles.modeTile} ${isOtherDelivery ? styles.modeTileOn : ''}`}
+                    onClick={() => switchMode('standard')}
+                    role="radio"
+                    type="button"
+                  >
+                    <span className={styles.modeTop}>
+                      <span aria-hidden="true" className={styles.modeIcon}><MapPinIcon size={18} /></span>
+                    </span>
+                    <strong>Other delivery</strong>
+                    <small>Our listed places and regional options</small>
+                  </button>
+                )}
                 <button
                   aria-checked={isOutsideAccra}
                   className={`${styles.modeTile} ${isOutsideAccra ? styles.modeTileOn : ''}`}
@@ -569,7 +579,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                   digital={delivery.relayDigital}
                   errors={errors}
                   onChange={updateRelay}
-                  onUseOther={() => switchMode('standard')}
+                  onUseOther={() => switchMode(settings.otherDeliveryEnabled ? 'standard' : 'outside-accra')}
                   onUseOutsideAccra={() => switchMode('outside-accra')}
                   option={relayOption}
                   speed={delivery.speed}
@@ -616,7 +626,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                     )}
                   </div>
                 </div>
-              ) : (
+              ) : isOtherDelivery ? (
               <DeliveryPicker
                 address={delivery.address}
                 errors={errors}
@@ -631,7 +641,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                 settings={settings}
                 speed={delivery.speed}
               />
-              )}
+              ) : null}
             </section>
           )}
 
