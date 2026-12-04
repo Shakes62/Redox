@@ -67,6 +67,7 @@ export function DeliveryPlacesList({ locations, busyId, onUpdate, onReplaceAll, 
   }, [locations, search, regionFilter, status]);
 
   const usedRegions = useMemo(() => GHANA_REGIONS.filter((region) => locations.some((location) => location.region === region)), [locations]);
+  const liveCount = counts.live;
 
   const startEdit = (location: DeliveryLocation) => {
     setEditingId(location.id);
@@ -101,6 +102,16 @@ export function DeliveryPlacesList({ locations, busyId, onUpdate, onReplaceAll, 
       setBulkRegion(null);
       setBulkFee('');
     }
+  };
+
+  const turnAllOff = () => {
+    if (liveCount === 0 || busyId === 'all-locations-off') return;
+    if (!window.confirm(`Turn off all ${liveCount} live delivery places? This keeps their prices saved. Relay Dispatch and GH₵10 station delivery will remain available.`)) return;
+    void onReplaceAll(
+      locations.map((location) => ({ ...location, active: false })),
+      'All listed delivery places are now off. Relay Dispatch and GH₵10 station delivery remain available.',
+      'all-locations-off'
+    );
   };
 
   const filters: { key: StatusFilter; label: string }[] = [
@@ -140,6 +151,7 @@ export function DeliveryPlacesList({ locations, busyId, onUpdate, onReplaceAll, 
               <option value="all">All regions</option>
               {usedRegions.map((region) => <option key={region} value={region}>{region}</option>)}
             </select>
+
           </div>
           <div className={styles.filterChips} role="group" aria-label="Show">
             {filters.map((filter) => (
@@ -171,25 +183,37 @@ export function DeliveryPlacesList({ locations, busyId, onUpdate, onReplaceAll, 
                       {low === high ? (low > 0 ? formatCurrency(low) : 'Free') : `${low > 0 ? formatCurrency(low) : 'Free'} – ${formatCurrency(high)}`}
                     </span>
                   </div>
-                  {bulkRegion === region ? (
-                    <div className={styles.bulkForm}>
-                      <input
-                        aria-label={`One price for all ${region} places`}
-                        autoFocus
-                        className={styles.input}
-                        inputMode="decimal"
-                        min="0"
-                        onChange={(event) => setBulkFee(event.target.value)}
-                        placeholder="GH₵"
-                        type="number"
-                        value={bulkFee}
-                      />
-                      <button className={styles.primary} disabled={parseFee(bulkFee) === null || busyId === `bulk-${region}`} onClick={() => applyBulk(region)} type="button">Apply</button>
-                      <button className={styles.ghost} onClick={() => setBulkRegion(null)} type="button">Cancel</button>
-                    </div>
-                  ) : (
-                    <button className={styles.ghost} onClick={() => { setBulkRegion(region); setBulkFee(''); }} type="button">Set one price for all</button>
-                  )}
+                  <div className={styles.groupActions}>
+                    {bulkRegion === region ? (
+                      <div className={styles.bulkForm}>
+                        <input
+                          aria-label={`One price for all ${region} places`}
+                          autoFocus
+                          className={styles.input}
+                          inputMode="decimal"
+                          min="0"
+                          onChange={(event) => setBulkFee(event.target.value)}
+                          placeholder="GH₵"
+                          type="number"
+                          value={bulkFee}
+                        />
+                        <button className={styles.primary} disabled={parseFee(bulkFee) === null || busyId === `bulk-${region}`} onClick={() => applyBulk(region)} type="button">Apply</button>
+                        <button className={styles.ghost} onClick={() => setBulkRegion(null)} type="button">Cancel</button>
+                      </div>
+                    ) : (
+                      <button className={styles.ghost} onClick={() => { setBulkRegion(region); setBulkFee(''); }} type="button">Set one price for all</button>
+                    )}
+                    {region === groups[0]?.region && (
+                      <button
+                        className={styles.danger}
+                        disabled={busyId === 'all-locations-off' || liveCount === 0}
+                        onClick={turnAllOff}
+                        type="button"
+                      >
+                        {busyId === 'all-locations-off' ? 'Turning off...' : liveCount === 0 ? 'All places are off' : 'Turn all places off'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <ul className={styles.locationList}>

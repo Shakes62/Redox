@@ -20,6 +20,7 @@ interface RelayPickerProps {
   errors: Partial<Record<'relayArea' | 'address' | 'relayDigital', string>>;
   onChange: (patch: RelayPatch) => void;
   onUseOther: () => void;
+  onUseOutsideAccra: () => void;
 }
 
 /** Shown first when nobody has searched yet. Only those Relay actually lists appear. */
@@ -42,7 +43,7 @@ function minutesText(option: RelayAreaOption) {
   return option.minutes ? `~${option.minutes} min ride` : '';
 }
 
-export function RelayPicker({ catalog, urgentAllowed, option, speed, address, digital, errors, onChange, onUseOther }: RelayPickerProps) {
+export function RelayPicker({ catalog, urgentAllowed, option, speed, address, digital, errors, onChange, onUseOther, onUseOutsideAccra }: RelayPickerProps) {
   const [search, setSearch] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -150,7 +151,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
   const outsideNote = (city: string | null) => (
     <div className={styles.outsideNote} role="status">
       <p><strong>{city || 'That place'}</strong> is outside Accra.</p>
-      <button className={styles.changeButton} onClick={onUseOther} type="button">See other delivery</button>
+      <button className={styles.changeButton} onClick={onUseOutsideAccra} type="button">Station delivery · GH₵10 only</button>
     </div>
   );
 
@@ -295,7 +296,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
       {!showChooser && (
         <>
           <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="checkout-address">Directions for the rider</label>
+            <label className={styles.fieldLabel} htmlFor="checkout-address">Nearby Landmark</label>
             <input
               aria-describedby={errors.address ? 'checkout-address-error' : undefined}
               aria-invalid={Boolean(errors.address)}
@@ -305,7 +306,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
               id="checkout-address"
               maxLength={300}
               onChange={(event) => onChange({ address: event.target.value })}
-              placeholder="e.g. Behind the Methodist church, black gate"
+              placeholder="e.g. Behind the Methodist church, School, Hotel, etc."
               type="text"
               value={address}
             />

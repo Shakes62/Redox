@@ -94,6 +94,7 @@
 .groupHead > div:first-child { display: grid; }
 .groupHead strong { font-size: .95rem; }
 .groupHead span { color: #8a8a8a; font-size: .78rem; }
+.groupActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bulkForm { display: flex; align-items: center; gap: 6px; }
 .bulkForm .input { width: 110px; min-height: 40px; }
 

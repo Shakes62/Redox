@@ -23,6 +23,7 @@ export interface CheckoutCustomer {
   address: string;
   city: string;
   deliveryMethod?: 'standard' | 'urgent';
+  outsideAccraStation?: boolean;
   /** A town from the merchant's list; the server prices it. */
   deliveryLocationId?: string;
   /** A Greater Accra town for a Relay rider; the server asks Relay for the price. */
@@ -186,6 +187,7 @@ export async function startCheckout(
       shippingAddress: customer.address,
       shippingCity: customer.city,
       deliveryMethod: customer.deliveryMethod,
+      outsideAccraStation: customer.outsideAccraStation,
       deliveryLocationId: customer.deliveryLocationId,
       relayArea: customer.relayArea,
       relayDigital: customer.relayDigital,

@@ -1,4 +1,10 @@
-import { quoteCheckoutDelivery, type CheckoutDeliveryQuote, type DeliverySettings } from '@/lib/delivery';
+import {
+  GHANA_REGIONS,
+  OUTSIDE_ACCRA_STATION_DELIVERY_FEE,
+  quoteCheckoutDelivery,
+  type CheckoutDeliveryQuote,
+  type DeliverySettings
+} from '@/lib/delivery';
 import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
 import { isRelayConfigured, quoteRelay, RelayError } from '@/lib/relay';
 import { normalizeGhanaPostAddress, type RelayOrderInfo } from '@/lib/relay-shared';
@@ -7,6 +13,8 @@ export interface CheckoutDeliveryInput {
   deliveryLocationId?: string;
   shippingCity: string;
   deliveryMethod?: 'standard' | 'urgent';
+  /** Explicit GH₵10 station delivery for customers outside Greater Accra. */
+  outsideAccraStation?: boolean;
   /** A Greater Accra town from Relay's list. Its presence means "deliver with Relay". */
   relayArea?: string;
   relayDigital?: string;
@@ -30,6 +38,23 @@ export async function quoteDeliveryForCheckout(
   input: CheckoutDeliveryInput,
   settings: DeliverySettings
 ): Promise<ServerDeliveryQuote> {
+  if (input.outsideAccraStation) {
+    const region = input.shippingCity.trim();
+    if (!GHANA_REGIONS.includes(region as (typeof GHANA_REGIONS)[number]) || region === 'Greater Accra') {
+      return {
+        method: 'none',
+        fee: 0,
+        shippingCity: region || input.shippingCity,
+        error: 'Choose a region outside Greater Accra for station delivery.'
+      };
+    }
+    return {
+      method: 'station',
+      fee: OUTSIDE_ACCRA_STATION_DELIVERY_FEE,
+      shippingCity: region
+    };
+  }
+
   if (!input.relayArea) {
     return quoteCheckoutDelivery({
       locationId: input.deliveryLocationId,

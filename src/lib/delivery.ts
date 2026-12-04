@@ -14,8 +14,9 @@ export type GhanaRegion = (typeof GHANA_REGIONS)[number];
  * - `urgent`    priority station delivery, charged on top.
  * - `none`      no scheduled option; the team calls to arrange delivery.
  * - `relay`     same-day rider across Greater Accra, booked with Relay Dispatch.
+ * - `station`   fixed GH₵10 delivery to a chosen station outside Greater Accra.
  */
-export type DeliveryMethod = 'none' | 'standard' | 'urgent' | 'location' | 'relay';
+export type DeliveryMethod = 'none' | 'standard' | 'urgent' | 'location' | 'relay' | 'station';
 
 export const RELAY_DELIVERY_LABEL = 'Relay same-day';
 export const RELAY_EXPRESS_LABEL = 'Relay express';
@@ -52,6 +53,8 @@ export function normalizeRelaySettings(value: unknown): RelaySettings {
 
 export const FREE_STATION_DELIVERY_LABEL = 'Free Delivery to Station';
 export const URGENT_STATION_DELIVERY_LABEL = 'Urgent Delivery to Station';
+export const OUTSIDE_ACCRA_STATION_DELIVERY_FEE = 10;
+export const OUTSIDE_ACCRA_STATION_DELIVERY_LABEL = 'Station delivery';
 export const FREE_STATION_DELIVERY_DETAILS = 'Station deliveries run on Monday, Wednesday and Friday via VIP, OA and Express Bus.';
 
 export const MAX_DELIVERY_FEE = 10000;
@@ -305,6 +308,11 @@ export function describeDelivery(
       return { label: URGENT_STATION_DELIVERY_LABEL, detail: 'Priority delivery. Our team will confirm the earliest time.' };
     case 'standard':
       return { label: FREE_STATION_DELIVERY_LABEL, detail: FREE_STATION_DELIVERY_DETAILS };
+    case 'station':
+      return {
+        label: OUTSIDE_ACCRA_STATION_DELIVERY_LABEL,
+        detail: 'Fixed GH₵10 delivery to your chosen station outside Greater Accra. Our team will call to confirm the station.'
+      };
     case 'location':
       return { label: fee > 0 ? 'Delivery' : 'Free delivery', detail: 'Delivered to your chosen town.' };
     default:
@@ -313,5 +321,5 @@ export function describeDelivery(
 }
 
 export function normalizeDeliveryMethod(value: unknown): DeliveryMethod {
-  return value === 'urgent' || value === 'standard' || value === 'location' || value === 'relay' ? value : 'none';
+  return value === 'urgent' || value === 'standard' || value === 'location' || value === 'relay' || value === 'station' ? value : 'none';
 }

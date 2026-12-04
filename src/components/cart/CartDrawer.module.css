@@ -1369,7 +1369,7 @@ select.input {
 /* ── Delivery type: Accra (Relay) or other ─────────────── */
 .modeTiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin: var(--space-4) 0 var(--space-2);
 }
@@ -1451,6 +1451,16 @@ select.input {
   color: var(--fg-2);
   font-size: 0.8rem;
   line-height: 1.35;
+}
+
+@media (max-width: 520px) {
+  .modeTiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .modeTile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* ── Relay picker ───────────────────────────────────────── */

@@ -22,6 +22,7 @@ import {
   describeDelivery,
   GHANA_REGIONS,
   locationLabel,
+  OUTSIDE_ACCRA_STATION_DELIVERY_FEE,
   quoteCheckoutDelivery
 } from '@/lib/delivery';
 import { formatCurrency } from '@/lib/format';
@@ -36,6 +37,7 @@ import styles from './CartDrawer.module.css';
 
 const STEPS = ['Details', 'Delivery', 'Pay'] as const;
 const SAVED_DETAILS_KEY = 'redox_checkout_details';
+const OUTSIDE_ACCRA_REGIONS: readonly string[] = GHANA_REGIONS.filter((region) => region !== 'Greater Accra');
 
 interface Details {
   fullName: string;
@@ -45,12 +47,13 @@ interface Details {
 
 interface DeliveryForm {
   /** Accra same-day with a Relay rider, or the shop's own places and stations. */
-  mode: 'relay' | 'standard';
+  mode: 'relay' | 'standard' | 'outside-accra';
   locationId: string;
   /** The customer's town is not on the merchant's list. */
   unlisted: boolean;
   region: string;
   address: string;
+  station: string;
   speed: 'standard' | 'urgent';
   /** Relay's name for the customer's Accra town. */
   relayArea: string;
@@ -81,6 +84,7 @@ function readSaved(): { details: Details; delivery: DeliveryForm } {
       unlisted: false,
       region: '',
       address: '',
+      station: '',
       speed: 'standard' as const,
       relayArea: '',
       relayDigital: ''
@@ -95,13 +99,16 @@ function readSaved(): { details: Details; delivery: DeliveryForm } {
       delivery: {
         ...blank.delivery,
         // Accra same-day comes first, unless this customer chose otherwise last time.
-        mode: saved.mode === 'standard' || (!saved.mode && (saved.locationId || saved.unlisted)) ? 'standard' : 'relay',
+        mode: saved.mode === 'outside-accra'
+          ? 'outside-accra'
+          : saved.mode === 'standard' || (!saved.mode && (saved.locationId || saved.unlisted)) ? 'standard' : 'relay',
         relayArea: text(saved.relayArea).slice(0, 120),
         relayDigital: text(saved.relayDigital).slice(0, 20),
         locationId: text(saved.locationId),
         unlisted: saved.unlisted === true,
         region: (GHANA_REGIONS as readonly string[]).includes(saved.region) ? saved.region : '',
-        address: text(saved.address)
+        address: text(saved.address),
+        station: text(saved.station)
       }
     };
   } catch {
@@ -148,6 +155,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
   const relayEnabled = relayAllowed && !relayCatalog.unavailable;
   const [remotePick, setRemotePick] = useState<RelayAreaOption | null>(null);
   const isRelay = relayEnabled && delivery.mode === 'relay';
+  const isOutsideAccra = delivery.mode === 'outside-accra';
   const relayOption = useMemo(() => {
     if (!delivery.relayArea) return null;
     return relayCatalog.areas.find((area) => area.area === delivery.relayArea)
@@ -171,8 +179,16 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     ),
     [regionMode, location?.id, delivery.region, delivery.speed, settings]
   );
-  const placeChosen = isRelay ? Boolean(relayOption) : regionMode ? Boolean(delivery.region) : Boolean(location);
-  const deliveryFee = isRelay ? relayFee : placeChosen && !quote.error ? quote.fee : 0;
+  const placeChosen = isRelay
+    ? Boolean(relayOption)
+    : isOutsideAccra
+      ? Boolean(delivery.region && delivery.station.trim().length >= 5)
+      : regionMode ? Boolean(delivery.region) : Boolean(location);
+  const deliveryFee = isRelay
+    ? relayFee
+    : isOutsideAccra
+      ? placeChosen ? OUTSIDE_ACCRA_STATION_DELIVERY_FEE : 0
+      : placeChosen && !quote.error ? quote.fee : 0;
 
   const { totalItems, subtotal, serviceCharge, orderTotal, quantityByProductSlug } = getCartTotals(items);
   const total = Math.round((orderTotal + deliveryFee) * 100) / 100;
@@ -208,7 +224,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
       location: undefined,
       region: undefined,
       relayArea: undefined,
-      ...(patch.address !== undefined ? { address: undefined } : {}),
+      ...(patch.address !== undefined || patch.station !== undefined ? { address: undefined } : {}),
       ...(patch.relayDigital !== undefined ? { relayDigital: undefined } : {})
     }));
   };
@@ -252,6 +268,11 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
       }
       return next;
     }
+    if (isOutsideAccra) {
+      if (!OUTSIDE_ACCRA_REGIONS.includes(delivery.region)) next.region = 'Choose a region outside Greater Accra.';
+      if (delivery.station.trim().length < 5) next.address = 'Enter your nearest bus station, for example VIP Station, Kumasi.';
+      return next;
+    }
     if (regionMode && !delivery.region) next.region = 'Choose your region.';
     if (!regionMode && !location) next.location = 'Choose your town or city.';
     // The address box appears once a place is chosen, so only ask for it then.
@@ -269,7 +290,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
 
   const next = () => {
     const found = step === 0 ? validateDetails() : validateDelivery();
-    if (step === 1 && !isRelay && quote.error && placeChosen) {
+    if (step === 1 && !isRelay && !isOutsideAccra && quote.error && placeChosen) {
       setServerError(quote.error);
       return;
     }
@@ -326,7 +347,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
       goTo(problems.fullName || problems.phone || problems.email ? 0 : 1);
       return;
     }
-    if (!isRelay && quote.error) {
+    if (!isRelay && !isOutsideAccra && quote.error) {
       setServerError(quote.error);
       return;
     }
@@ -355,7 +376,15 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
           relayDigital: normalizeGhanaPostAddress(delivery.relayDigital) || undefined,
           expectedDeliveryFee: relayFee
         }
-      : {
+      : isOutsideAccra
+        ? {
+            ...contact,
+            address: delivery.station.trim(),
+            city: delivery.region,
+            outsideAccraStation: true,
+            expectedDeliveryFee: OUTSIDE_ACCRA_STATION_DELIVERY_FEE
+          }
+        : {
           ...contact,
           city: location ? locationLabel(location) : delivery.region,
           deliveryMethod: delivery.speed,
@@ -412,8 +441,14 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     }, { fromCart });
   };
 
-  const deliveryWords = describeDelivery(placeChosen ? (isRelay ? 'relay' : quote.method) : undefined, deliveryFee, { urgent: relayUrgent });
-  const deliveryPriceText = !placeChosen ? (isRelay ? 'Choose area' : 'Choose location') : deliveryFee > 0 ? formatCurrency(deliveryFee) : 'Free';
+  const deliveryWords = describeDelivery(
+    placeChosen ? (isRelay ? 'relay' : isOutsideAccra ? 'station' : quote.method) : undefined,
+    deliveryFee,
+    { urgent: relayUrgent }
+  );
+  const deliveryPriceText = !placeChosen
+    ? (isRelay ? 'Choose area' : isOutsideAccra ? 'Choose region and station' : 'Choose location')
+    : deliveryFee > 0 ? formatCurrency(deliveryFee) : 'Free';
 
   const field = (
     key: keyof Details,
@@ -482,8 +517,8 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
             <section aria-labelledby="checkout-step-title">
               <h3 className={styles.stepTitle} id="checkout-step-title" ref={headingRef} tabIndex={-1}>Where should we deliver?</h3>
 
-              {relayEnabled && (
-                <div aria-label="Delivery type" className={styles.modeTiles} role="radiogroup">
+              <div aria-label="Delivery type" className={styles.modeTiles} role="radiogroup">
+                {relayEnabled && (
                   <button
                     aria-checked={isRelay}
                     className={`${styles.modeTile} ${isRelay ? styles.modeTileOn : ''}`}
@@ -498,21 +533,34 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                     <strong>Accra</strong>
                     <small>Same-day{relayCatalog.fromPrice ? ` · from ${formatCurrency(relayCatalog.fromPrice).replace(/\.00$/, '')}` : ''}</small>
                   </button>
-                  <button
-                    aria-checked={!isRelay}
-                    className={`${styles.modeTile} ${!isRelay ? styles.modeTileOn : ''}`}
-                    onClick={() => switchMode('standard')}
-                    role="radio"
-                    type="button"
-                  >
-                    <span className={styles.modeTop}>
-                      <span aria-hidden="true" className={styles.modeIcon}><MapPinIcon size={18} /></span>
-                    </span>
-                    <strong>Other delivery</strong>
-                    <small>Any town in Ghana</small>
-                  </button>
-                </div>
-              )}
+                )}
+                <button
+                  aria-checked={!isRelay && !isOutsideAccra}
+                  className={`${styles.modeTile} ${!isRelay && !isOutsideAccra ? styles.modeTileOn : ''}`}
+                  onClick={() => switchMode('standard')}
+                  role="radio"
+                  type="button"
+                >
+                  <span className={styles.modeTop}>
+                    <span aria-hidden="true" className={styles.modeIcon}><MapPinIcon size={18} /></span>
+                  </span>
+                  <strong>Other delivery</strong>
+                  <small>Our listed places and regional options</small>
+                </button>
+                <button
+                  aria-checked={isOutsideAccra}
+                  className={`${styles.modeTile} ${isOutsideAccra ? styles.modeTileOn : ''}`}
+                  onClick={() => switchMode('outside-accra')}
+                  role="radio"
+                  type="button"
+                >
+                  <span className={styles.modeTop}>
+                    <span aria-hidden="true" className={styles.modeIcon}><MapPinIcon size={18} /></span>
+                  </span>
+                  <strong>Outside Accra</strong>
+                  <small>Station delivery · GH₵10 only</small>
+                </button>
+              </div>
 
               {isRelay ? (
                 <RelayPicker
@@ -522,10 +570,52 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                   errors={errors}
                   onChange={updateRelay}
                   onUseOther={() => switchMode('standard')}
+                  onUseOutsideAccra={() => switchMode('outside-accra')}
                   option={relayOption}
                   speed={delivery.speed}
                   urgentAllowed={settings.relay.urgent}
                 />
+              ) : isOutsideAccra ? (
+                <div className={styles.picker}>
+                  <p className={styles.infoNote}>
+                    Choose your region and the bus station closest to you. Station delivery is GH₵10 only; our team will call to confirm the station.
+                  </p>
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="checkout-outside-region">Your region</label>
+                    <select
+                      aria-invalid={Boolean(errors.region)}
+                      className={styles.input}
+                      data-field="region"
+                      id="checkout-outside-region"
+                      onChange={(event) => updateDelivery({ region: event.target.value })}
+                      value={delivery.region === 'Greater Accra' ? '' : delivery.region}
+                    >
+                      <option disabled value="">Select your region</option>
+                      {OUTSIDE_ACCRA_REGIONS.map((region) => <option key={region} value={region}>{region} Region</option>)}
+                    </select>
+                    {errors.region && <p className={styles.fieldError}>{errors.region}</p>}
+                  </div>
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel} htmlFor="checkout-outside-station">Nearest bus station</label>
+                    <input
+                      aria-describedby={errors.address ? 'checkout-outside-station-error' : 'checkout-outside-station-hint'}
+                      aria-invalid={Boolean(errors.address)}
+                      autoComplete="off"
+                      className={styles.input}
+                      data-field="address"
+                      id="checkout-outside-station"
+                      onChange={(event) => updateDelivery({ station: event.target.value })}
+                      placeholder="e.g. VIP Station, Kumasi"
+                      type="text"
+                      value={delivery.station}
+                    />
+                    {errors.address ? (
+                      <p className={styles.fieldError} id="checkout-outside-station-error">{errors.address}</p>
+                    ) : (
+                      <p className={styles.fieldHint} id="checkout-outside-station-hint">Enter the station name and town so we can confirm the right place with you.</p>
+                    )}
+                  </div>
+                </div>
               ) : (
               <DeliveryPicker
                 address={delivery.address}
@@ -591,14 +681,16 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                 </div>
                 <p className={styles.reviewText}>
                   {isRelay ? `${relayOption?.area || delivery.relayArea}, Greater Accra` : location ? locationLabel(location) : delivery.region}<br />
-                  {delivery.address}
+                  {isOutsideAccra ? delivery.station : delivery.address}
                   {isRelay && normalizeGhanaPostAddress(delivery.relayDigital) ? <> · {normalizeGhanaPostAddress(delivery.relayDigital)}</> : null}
                 </p>
                 <p className={styles.reviewMuted}>
                   {deliveryWords.label} · {deliveryPriceText}
                   {isRelay
                     ? relayOption?.minutes ? ` · ~${relayOption.minutes} min ride` : ''
-                    : quote.method === 'location' && location?.note ? ` · ${location.note}` : quote.method !== 'location' ? ` · ${deliveryWords.detail}` : ''}
+                    : isOutsideAccra
+                      ? ` · ${deliveryWords.detail}`
+                      : quote.method === 'location' && location?.note ? ` · ${location.note}` : quote.method !== 'location' ? ` · ${deliveryWords.detail}` : ''}
                 </p>
               </div>
             </section>
