@@ -6,6 +6,9 @@ import { priceOrderDraft } from '@/lib/order-pricing';
 import { adminOrderSchema, resolveDiscount, sumOrderExtras } from '@/lib/order-schema';
 import { notifyOrderOnce } from '@/lib/payment-service';
 import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
+import { quoteDeliveryForCheckout, type ServerDeliveryQuote } from '@/lib/checkout-delivery';
+import { getDeliverySettings } from '@/lib/delivery-settings-db';
+import { queueRelayDispatch } from '@/lib/relay-dispatch';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,8 +104,24 @@ export async function POST(request: Request) {
     }
 
     const draft = pricing.draft;
+    const delivery: ServerDeliveryQuote = input.deliveryMode === 'pickup'
+      ? { method: 'none', fee: 0, shippingCity: input.shippingCity }
+      : await quoteDeliveryForCheckout({
+          ...input,
+          outsideAccraStation: input.deliveryMode === 'outside-accra'
+        }, await getDeliverySettings());
+    if (delivery.error) {
+      return NextResponse.json({ error: delivery.error, code: delivery.code }, { status: delivery.status || 400 });
+    }
+    if (Math.abs(input.expectedDeliveryFee - delivery.fee) > 0.001) {
+      return NextResponse.json({
+        error: 'The delivery price changed. Review the updated total before creating the order.',
+        code: 'delivery_price_changed',
+        deliveryFee: delivery.fee
+      }, { status: 409 });
+    }
 
-    // Non-product work — printing, customisation, delivery. Rounded and summed
+    // Non-product work — printing and customisation. Rounded and summed
     // server-side; the browser's arithmetic is never taken on trust.
     const extras = (input.extras || []).map((extra) => ({
       label: extra.label.trim(),
@@ -112,7 +131,7 @@ export async function POST(request: Request) {
 
     // A discount is off the whole bill, services included — that is what "10%
     // off" means to the person being quoted it.
-    const billBeforeDiscount = Math.round((draft.subtotal + extrasTotal) * 100) / 100;
+    const billBeforeDiscount = Math.round((draft.subtotal + extrasTotal + delivery.fee) * 100) / 100;
     const discount = resolveDiscount(billBeforeDiscount, input.discountType, input.discountValue);
     const grandTotal = Math.round((billBeforeDiscount - discount) * 100) / 100;
 
@@ -149,7 +168,10 @@ export async function POST(request: Request) {
         customerPhone: input.customerPhone,
         customerEmail: input.customerEmail,
         shippingAddress: input.shippingAddress,
-        shippingCity: input.shippingCity,
+        shippingCity: delivery.shippingCity,
+        deliveryMethod: delivery.method,
+        deliveryFee: delivery.fee,
+        relay: delivery.relay,
         source: 'admin',
         clientRequestId: input.clientRequestId,
         stockReserved: paidNow,
@@ -208,6 +230,7 @@ export async function POST(request: Request) {
     }
 
     // The sale is committed. Nothing past this point may hand the stock back.
+    queueRelayDispatch(order);
 
     // 5. CONFIRMATION SMS — awaited, because a detached promise is not
     //    guaranteed to finish once a serverless function has already returned.

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { RequestedLine } from '@/lib/order-pricing';
 import { formatGhanaPhone, isValidGhanaPhone } from './phone.ts';
+import { GHANA_REGIONS } from './delivery.ts';
+import { normalizeGhanaPostAddress } from './relay-shared.ts';
 
 /** Shared request validation for every route that can create an order. */
 
@@ -84,13 +86,14 @@ export const directOrderSchema = customerSchema
  * Body accepted by `POST /api/admin/orders/create` — an order the merchant
  * recorded by hand for someone standing in front of them.
  *
- * Customer and delivery details can be filled in later for an in-person order.
+ * Collection allows blank customer details; delivery requires a recipient and
+ * destination, validated by adminDeliverySchema below.
  *
  * The money fields are inputs to a calculation, never the calculation's result.
  * The server prices every line from the database and works the discount out
  * itself, exactly as it does for a customer's own checkout.
  */
-export const adminOrderSchema = z.object({
+const adminOrderBaseSchema = z.object({
   customerName: z.string().trim().max(255).optional().default(''),
   customerPhone: z.string().trim().max(100).refine(
     (phone) => !phone || isValidGhanaPhone(formatGhanaPhone(phone)),
@@ -109,7 +112,7 @@ export const adminOrderSchema = z.object({
   paymentMethod: z.enum(['CASH', 'MOMO', 'BANK', 'COD']),
   momoNetwork: z.enum(['MTN', 'Telecel', 'AT']).optional(),
 
-  /** Printing, customisation, delivery — anything that is not a catalogue piece. */
+  /** Printing, customisation and other work that is not a catalogue piece. */
   extras: z.array(orderExtraSchema).max(20).optional(),
 
   discountType: z.enum(['amount', 'percent']).optional(),
@@ -124,7 +127,47 @@ export const adminOrderSchema = z.object({
   clientRequestId: z.string().trim().min(8).max(80)
 });
 
-export const adminOrderEditSchema = adminOrderSchema.omit({ clientRequestId: true, sendSmsNow: true, paidNow: true, paymentMethod: true, momoNetwork: true });
+/** Creating an order always requires an explicit delivery or collection choice. */
+export const adminDeliverySchema = z.object({
+  deliveryMode: z.enum(['relay', 'standard', 'outside-accra', 'pickup']),
+  deliveryMethod: customerSchema.shape.deliveryMethod,
+  deliveryLocationId: customerSchema.shape.deliveryLocationId,
+  relayArea: customerSchema.shape.relayArea,
+  relayDigital: customerSchema.shape.relayDigital,
+  expectedDeliveryFee: z.number().finite().min(0).max(10000),
+  customerName: adminOrderBaseSchema.shape.customerName,
+  customerPhone: adminOrderBaseSchema.shape.customerPhone,
+  shippingAddress: adminOrderBaseSchema.shape.shippingAddress,
+  shippingCity: adminOrderBaseSchema.shape.shippingCity
+}).superRefine((input, ctx) => {
+  const issue = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message });
+  if (input.deliveryMode !== 'relay' && (input.relayArea || input.relayDigital)) {
+    issue('relayArea', 'Choose Relay Dispatch to use a Relay area.');
+  }
+  if (input.deliveryMode !== 'standard' && input.deliveryLocationId) {
+    issue('deliveryLocationId', 'Choose other delivery to use a listed place.');
+  }
+  if (input.deliveryMode === 'pickup') {
+    if (input.expectedDeliveryFee !== 0 || input.deliveryMethod === 'urgent') issue('deliveryMode', 'Collection has no delivery charge or express option.');
+    return;
+  }
+  if (input.customerName.length < 2) issue('customerName', 'Enter the recipient’s full name for delivery.');
+  if (!isValidGhanaPhone(formatGhanaPhone(input.customerPhone))) issue('customerPhone', 'Enter the recipient’s Ghanaian phone number for delivery.');
+  if (input.shippingAddress.length < 5) issue('shippingAddress', 'Enter an address, landmark or bus station with at least 5 characters.');
+  if (input.deliveryMode === 'relay') {
+    if (!input.relayArea) issue('relayArea', 'Choose the recipient’s Relay area.');
+    if (normalizeGhanaPostAddress(input.relayDigital) === null) issue('relayDigital', 'Check the GhanaPost GPS address, e.g. GA-123-4567.');
+  } else if (!input.deliveryLocationId) {
+    if (!(GHANA_REGIONS as readonly string[]).includes(input.shippingCity)) issue('shippingCity', 'Choose the recipient’s region.');
+    if (input.deliveryMode === 'outside-accra' && input.shippingCity === 'Greater Accra') issue('shippingCity', 'Choose a region outside Greater Accra.');
+  }
+  if (input.deliveryMode === 'outside-accra' && input.deliveryMethod === 'urgent') issue('deliveryMethod', 'Outside Accra station delivery uses standard speed.');
+});
+
+export const adminOrderSchema = adminOrderBaseSchema.and(adminDeliverySchema);
+
+// Editing an existing order retains its saved delivery method and fee.
+export const adminOrderEditSchema = adminOrderBaseSchema.omit({ clientRequestId: true, sendSmsNow: true, paidNow: true, paymentMethod: true, momoNetwork: true });
 
 export type CheckoutInitInput = z.infer<typeof checkoutInitSchema>;
 export type DirectOrderInput = z.infer<typeof directOrderSchema>;

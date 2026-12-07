@@ -128,7 +128,7 @@ export async function POST(request: Request) {
       const extras = (input.extras || []).map((extra) => ({
         label: extra.label.trim(), amount: Math.round(extra.amount * 100) / 100
       }));
-      const bill = Math.round((draft.subtotal + sumOrderExtras(extras)) * 100) / 100;
+      const bill = Math.round((draft.subtotal + sumOrderExtras(extras) + (order.deliveryFee || 0)) * 100) / 100;
       const discount = resolveDiscount(bill, input.discountType, input.discountValue);
       const newTotal = Math.round((bill - discount) * 100) / 100;
       if (order.paymentStatus === 'paid' && newTotal > (order.amountPaid ?? order.price) && body?.confirmAdditionalPaid !== true) {

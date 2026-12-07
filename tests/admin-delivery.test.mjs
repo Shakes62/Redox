@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { adminOrderSchema, adminOrderEditSchema } from '../src/lib/order-schema.ts';
+import { normalizeDeliverySettings } from '../src/lib/delivery.ts';
+import { buildRelayDeliveryBody } from '../src/lib/relay-shared.ts';
+
+const base = {
+  items: [{ productSlug: 'tee', color: 'Black', size: 'M', quantity: 1 }],
+  customerName: 'Ama Owusu', customerPhone: '0240000000',
+  shippingAddress: 'Behind the Methodist church', shippingCity: 'Greater Accra',
+  deliveryMode: 'relay', relayArea: 'East Legon', relayDigital: 'ga-123-4567',
+  deliveryMethod: 'standard', expectedDeliveryFee: 34,
+  paidNow: true, paymentMethod: 'CASH', clientRequestId: 'admin-delivery-test'
+};
+
+test('manual creation requires a delivery choice and complete recipient details', () => {
+  assert.ok(adminOrderSchema.safeParse(base).success);
+  for (const patch of [
+    { deliveryMode: undefined }, { expectedDeliveryFee: undefined },
+    { customerName: '' }, { customerPhone: '' }, { shippingAddress: '' },
+    { relayArea: undefined }, { relayDigital: 'not a GPS address' },
+    { deliveryLocationId: 'kumasi' }, { deliveryMode: 'pickup' }
+  ]) assert.equal(adminOrderSchema.safeParse({ ...base, ...patch }).success, false, JSON.stringify(patch));
+
+  assert.ok(adminOrderSchema.safeParse({
+    ...base, deliveryMode: 'pickup', expectedDeliveryFee: 0,
+    customerName: '', customerPhone: '', shippingAddress: '', shippingCity: '',
+    relayArea: undefined, relayDigital: undefined
+  }).success, 'explicit collection still accepts a walk-in without contact details');
+  assert.ok(adminOrderEditSchema.safeParse({ ...base, deliveryMode: undefined }).success,
+    'existing order edits do not require a new delivery selection');
+});
+
+test('outside Accra delivery requires an eligible region, station and standard speed', () => {
+  const station = { ...base, deliveryMode: 'outside-accra', relayArea: undefined, relayDigital: undefined,
+    shippingCity: 'Ashanti', shippingAddress: 'VIP Station, Kumasi', expectedDeliveryFee: 10 };
+  assert.ok(adminOrderSchema.safeParse(station).success);
+  for (const patch of [{ shippingCity: 'Greater Accra' }, { shippingCity: 'Unknown' }, { shippingAddress: '' }, { deliveryMethod: 'urgent' }]) {
+    assert.equal(adminOrderSchema.safeParse({ ...station, ...patch }).success, false);
+  }
+});
+
+// Exercise the real route and checkout delivery resolver with in-memory boundaries.
+// No database, SMS, or live rider booking is used by these tests.
+const key = Symbol.for('redox.adminDeliveryTest');
+const state = globalThis[key] = {};
+const mockModule = (exports) => `data:text/javascript,${encodeURIComponent(`const s = globalThis[Symbol.for('redox.adminDeliveryTest')];\n${exports}`)}`;
+const mocks = {
+  'next/server': mockModule('export const NextResponse = { json: (data, init) => Response.json(data, init) };'),
+  '@/lib/admin-auth': mockModule('export const requireAdminSession = async () => s.authError;'),
+  '@/lib/db': mockModule('export const isDbConfigured = true;'),
+  '@/lib/catalog-db': mockModule(`
+    export const findDbOrderByClientRequestId = async () => s.existing;
+    export const createDbOrderWithStock = async (order) => { s.saved.push(order); return { ...order, id: 42 }; };
+  `),
+  '@/lib/order-pricing': mockModule(`export const priceOrderDraft = async () => ({ ok: true, draft: {
+    subtotal: 100, items: [{ productId: 'tee', productSlug: 'tee', productName: 'Tee', color: 'Black', size: 'M', quantity: 1, unitPrice: 100, lineTotal: 100 }],
+    totalQuantity: 1, summaryColor: 'Black', summarySize: 'M', lines: []
+  }});`),
+  '@/lib/payment-service': mockModule('export const notifyOrderOnce = async () => { s.sms++; return true; };'),
+  '@/lib/delivery-settings-db': mockModule('export const getDeliverySettings = async () => s.settings;'),
+  '@/lib/relay-dispatch': mockModule('export const queueRelayDispatch = (order) => s.queued.push(order);'),
+  '@/lib/relay': mockModule(`
+    export const isRelayConfigured = () => true;
+    export class RelayError extends Error {}
+    export const quoteRelay = async (input) => {
+      s.quotes.push(input);
+      if (s.quoteError) throw s.quoteError;
+      return { area: input.area, price: s.price + (input.urgent ? 15 : 0), zone: 'zone2', minutes: 52 };
+    };
+  `)
+};
+const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
+  if (mocks[specifier]) return { url: mocks[specifier], shortCircuit: true };
+  if (specifier.startsWith('@/')) return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
+  return nextResolve(specifier, context);
+} });
+const { POST } = await import('../src/app/api/admin/orders/create/route.ts');
+hooks.deregister();
+
+function reset() {
+  Object.assign(state, { authError: null, existing: null, saved: [], queued: [], quotes: [], sms: 0, price: 34, quoteError: null,
+    settings: normalizeDeliverySettings({ otherDeliveryEnabled: true, relay: { enabled: true, urgent: true, autoDispatch: true },
+      locations: [{ id: 'kumasi', name: 'Kumasi', region: 'Ashanti', fee: 20 }] }) });
+}
+async function create(patch = {}) {
+  return POST(new Request('http://localhost/api/admin/orders/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, ...patch }) }));
+}
+
+test('manual Relay orders persist the live quote and dispatch-ready recipient; discounts include delivery', async () => {
+  reset();
+  const response = await create({ extras: [{ label: 'Printing', amount: 10 }], discountType: 'percent', discountValue: 10 });
+  assert.equal(response.status, 200);
+  const { order } = await response.json();
+  assert.equal(order.deliveryMethod, 'relay');
+  assert.equal(order.deliveryFee, 34);
+  assert.equal(order.price, 129.6);
+  assert.equal(order.amountPaid, 129.6);
+  assert.equal(order.shippingCity, 'East Legon, Greater Accra');
+  assert.deepEqual(order.relay, { area: 'East Legon', digital: 'GA-123-4567', urgent: false, quotedPrice: 34, zone: 'zone2', minutes: 52 });
+  assert.equal(state.queued[0].paymentStatus, 'paid');
+  const booking = buildRelayDeliveryBody(order);
+  assert.equal(booking.dropoff.landmark, base.shippingAddress);
+  assert.equal(booking.customer.phone, base.customerPhone);
+  assert.equal(booking.collect, 0);
+  assert.match(booking.note, /Payment confirmed/);
+});
+
+test('unpaid express orders retain delivery for dispatch after payment', async () => {
+  reset();
+  const response = await create({ paidNow: false, paymentMethod: 'COD', deliveryMethod: 'urgent', expectedDeliveryFee: 49 });
+  assert.equal(response.status, 200);
+  const { order } = await response.json();
+  assert.equal(order.relay.urgent, true);
+  assert.equal(order.deliveryFee, 49);
+  assert.equal(order.price, 149);
+  assert.equal(order.paymentStatus, 'unpaid');
+  assert.equal(order.stockReserved, false);
+  assert.equal(state.queued[0].paymentStatus, 'unpaid', 'dispatch queue receives the unpaid status and defers booking');
+});
+
+test('price changes, disabled Relay and quote failures never save or dispatch an order', async () => {
+  reset();
+  state.price = 40;
+  let response = await create();
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).deliveryFee, 40);
+  assert.equal(state.saved.length, 0);
+  assert.equal(state.queued.length, 0);
+  response = await create({ expectedDeliveryFee: 40 });
+  assert.equal(response.status, 200);
+  assert.equal(state.saved[0].price, 140);
+
+  reset();
+  state.settings.relay.enabled = false;
+  response = await create();
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, 'relay_unavailable');
+  assert.equal(state.saved.length, 0);
+
+  reset();
+  state.quoteError = new Error('Relay offline');
+  response = await create();
+  assert.equal(response.status, 503);
+  assert.equal(state.saved.length, 0);
+  assert.equal(state.queued.length, 0);
+});
+
+test('station, listed delivery and collection use their own server prices', async () => {
+  for (const [patch, method, fee] of [
+    [{ deliveryMode: 'outside-accra', shippingCity: 'Ashanti', expectedDeliveryFee: 10 }, 'station', 10],
+    [{ deliveryMode: 'standard', deliveryLocationId: 'kumasi', expectedDeliveryFee: 20 }, 'location', 20],
+    [{ deliveryMode: 'pickup', customerName: '', customerPhone: '', shippingAddress: '', shippingCity: '', expectedDeliveryFee: 0 }, 'none', 0]
+  ]) {
+    reset();
+    const response = await create({ relayArea: undefined, relayDigital: undefined, ...patch });
+    assert.equal(response.status, 200);
+    const { order } = await response.json();
+    assert.equal(order.deliveryMethod, method);
+    assert.equal(order.deliveryFee, fee);
+    assert.equal(order.price, 100 + fee);
+    assert.equal(order.relay, undefined);
+    assert.equal(state.quotes.length, 0);
+  }
+});
+
+test('retries return the saved order without quoting, saving or dispatching twice', async () => {
+  reset();
+  state.existing = { ...base, id: 42, smsSent: false };
+  const response = await create();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).duplicate, true);
+  assert.equal(state.quotes.length, 0);
+  assert.equal(state.saved.length, 0);
+  assert.equal(state.queued.length, 0);
+});

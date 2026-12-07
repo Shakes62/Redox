@@ -215,8 +215,8 @@ export function relayItemSummary(order: Pick<DispatchableOrder, 'items' | 'total
 }
 
 /**
- * The body of `POST /deliveries` for a paid web order.
- * The customer paid the delivery fee online, so nothing is collected at the door
+ * The body of `POST /deliveries` for a paid order, online or recorded by an admin.
+ * Payment has already been confirmed, so nothing is collected at the door
  * and the shop settles the fee with Relay.
  */
 export function buildRelayDeliveryBody(order: DispatchableOrder) {
@@ -235,7 +235,7 @@ export function buildRelayDeliveryBody(order: DispatchableOrder) {
     order_ref: `RD-${order.id}`,
     urgent: relay.urgent === true,
     fee_paid_by: 'shop' as const,
-    note: clip(`REDOXDESIGNX order RD-${order.id}. Paid online, nothing to collect.`, 500)
+    note: clip(`REDOXDESIGNX order RD-${order.id}. Payment confirmed, nothing to collect.`, 500)
   };
 }
 

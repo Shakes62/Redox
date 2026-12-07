@@ -73,7 +73,9 @@ test('in-person orders accept blank details and validate details when supplied',
     items: [{ productSlug: 'tee', color: 'Black', size: 'M', quantity: 1 }],
     paidNow: false,
     paymentMethod: 'COD',
-    clientRequestId: 'walk-in-test-1'
+    clientRequestId: 'walk-in-test-1',
+    deliveryMode: 'pickup',
+    expectedDeliveryFee: 0
   };
   const parsed = adminOrderSchema.safeParse(minimum);
   assert.equal(parsed.success, true);

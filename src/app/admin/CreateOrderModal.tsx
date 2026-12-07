@@ -13,6 +13,8 @@ import {
 import { resolveDiscount, sumOrderExtras } from '@/lib/order-schema';
 import { effectiveUnitPrice, quantityByProduct } from '@/lib/wholesale';
 import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
+import { describeDelivery, GHANA_REGIONS } from '@/lib/delivery';
+import { OrderDeliveryPicker, useOrderDelivery } from './OrderDeliveryPicker';
 import styles from './Admin.module.css';
 
 /**
@@ -26,32 +28,13 @@ import styles from './Admin.module.css';
  * share `resolveDiscount` so the figure on screen is the figure that is charged.
  */
 
-const GHANA_REGIONS = [
-  'Greater Accra',
-  'Ashanti',
-  'Western',
-  'Eastern',
-  'Central',
-  'Volta',
-  'Northern',
-  'Upper East',
-  'Upper West',
-  'Savannah',
-  'North East',
-  'Bono',
-  'Bono East',
-  'Ahafo',
-  'Western North',
-  'Oti'
-];
-
 /** Rendering every product on each keystroke is wasted work on a phone. */
 const MAX_RESULTS = 40;
 const MAX_LINES = 50;
 const MAX_LINE_QUANTITY = 99;
 
 /** One tap instead of typing the same word every time. */
-const EXTRA_PRESETS = ['Printing', 'Customisation', 'Embroidery', 'Delivery'];
+const EXTRA_PRESETS = ['Printing', 'Customisation', 'Embroidery'];
 
 const MAX_EXTRAS = 20;
 
@@ -153,6 +136,8 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
   const [customerEmail, setCustomerEmail] = useState(initialOrder?.customerEmail || '');
   const [shippingAddress, setShippingAddress] = useState(initialOrder?.shippingAddress || '');
   const [shippingCity, setShippingCity] = useState(initialOrder?.shippingCity || '');
+  const delivery = useOrderDelivery(customerName.trim(), customerPhone.trim());
+  const deliveryFee = initialOrder ? initialOrder.deliveryFee || 0 : delivery.fee;
 
   const [paidNow, setPaidNow] = useState(initialOrder ? initialOrder.paymentStatus === 'paid' : false);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'MOMO' | 'BANK'>('CASH');
@@ -387,7 +372,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
   );
   const extrasTotal = sumOrderExtras(validExtras);
   // The discount comes off the whole bill, services included.
-  const billBeforeDiscount = round2(subtotal + extrasTotal);
+  const billBeforeDiscount = round2(subtotal + extrasTotal + deliveryFee);
   const discount = resolveDiscount(billBeforeDiscount, discountType, Number(discountValue) || 0);
   const total = round2(billBeforeDiscount - discount);
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -404,6 +389,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
     (!customerEmail.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) &&
     (!discountValue.trim() || (Number.isFinite(Number(discountValue)) && Number(discountValue) >= 0)) &&
     incompleteExtras === 0 &&
+    (Boolean(initialOrder) || !delivery.problem) &&
     !isCreating;
 
   const nextStep =
@@ -411,7 +397,8 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
     phoneTouched && !phoneValid ? 'Check the phone number or leave it blank.' :
     customerEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim()) ? 'Check the email address or leave it blank.' :
     discountValue.trim() && (!Number.isFinite(Number(discountValue)) || Number(discountValue) < 0) ? 'Check the discount or leave it blank.' :
-    incompleteExtras > 0 ? 'Complete or remove the unfinished extra charge.' : null;
+    incompleteExtras > 0 ? 'Complete or remove the unfinished extra charge.' :
+    !initialOrder && delivery.problem ? delivery.problem : null;
 
   // ── Submit ────────────────────────────────────────────────────
   const handleCreate = async () => {
@@ -440,6 +427,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
           customerEmail: customerEmail.trim(),
           shippingAddress: shippingAddress.trim(),
           shippingCity: shippingCity.trim(),
+          ...(!initialOrder ? delivery.payload : {}),
           items: lines.map((line) => ({
             productSlug: line.productSlug,
             color: line.color,
@@ -460,6 +448,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
       const data = await response.json().catch(() => null);
 
       if (!response.ok || !data?.success) {
+        if (!initialOrder && data) delivery.handleServerError(data);
         throw new Error(data?.error || 'That order could not be created. Please try again.');
       }
 
@@ -525,6 +514,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
     setCustomerEmail('');
     setShippingAddress('');
     setShippingCity('');
+    delivery.reset();
     setExtras([]);
     setDiscountValue('');
     setDiscountType('amount');
@@ -877,7 +867,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
             <div className={styles.basket}>
               {extras.length === 0 ? (
                 <p className={styles.basketEmpty}>
-                  Printing, customisation, delivery — anything that is not a product. Tap one below.
+                  Printing, customisation or embroidery. Delivery is selected separately below.
                 </p>
               ) : (
                 extras.map((extra) => (
@@ -958,7 +948,7 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
               </div>
 
               <div className={styles.field}>
-                <label className={styles.fieldLabel}>Phone (for SMS)</label>
+                <label className={styles.fieldLabel}>Phone (delivery and SMS)</label>
                 <input
                   className={styles.input}
                   inputMode="tel"
@@ -991,7 +981,6 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
                 </label>
               </fieldset>}
 
-              <p className={`${styles.orderBlockTitle} ${styles.formGridFull}`}>Delivery and contact details</p>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Email</label>
                 <input
@@ -1003,38 +992,53 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
                 />
               </div>
 
-              <div className={styles.field}>
-                <label className={styles.fieldLabel}>Region</label>
-                <select
-                  className={styles.select}
-                  onChange={(event) => setShippingCity(event.target.value)}
-                  value={shippingCity}
-                >
-                  <option value="">Select a region</option>
-                  {GHANA_REGIONS.map((region) => (
-                    <option key={region} value={region}>
-                      {region} Region
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {initialOrder && (
+                <>
+                  <div className={styles.field}>
+                    <label className={styles.fieldLabel}>Region / delivery place</label>
+                    <select
+                      className={styles.select}
+                      onChange={(event) => setShippingCity(event.target.value)}
+                      value={shippingCity}
+                    >
+                      <option value="">Select a region</option>
+                      {shippingCity && !(GHANA_REGIONS as readonly string[]).includes(shippingCity) && <option value={shippingCity}>{shippingCity}</option>}
+                      {GHANA_REGIONS.map((region) => (
+                        <option key={region} value={region}>
+                          {region} Region
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div className={`${styles.field} ${styles.formGridFull}`}>
-                <label className={styles.fieldLabel}>Delivery or collection address</label>
-                <input
-                  className={styles.input}
-                  onChange={(event) => setShippingAddress(event.target.value)}
-                  placeholder="House No., Street, Area or collection location"
-                  type="text"
-                  value={shippingAddress}
-                />
-              </div>
+                  <div className={`${styles.field} ${styles.formGridFull}`}>
+                    <label className={styles.fieldLabel}>Delivery or collection address</label>
+                    <input
+                      className={styles.input}
+                      onChange={(event) => setShippingAddress(event.target.value)}
+                      placeholder="House No., Street, Area or collection location"
+                      type="text"
+                      value={shippingAddress}
+                    />
+                  </div>
+                </>
+              )}
             </div>
+          </div>
+
+          <div>
+            <p className={styles.orderBlockTitle}>4 · Delivery</p>
+            {initialOrder ? (
+              <p className={styles.hint}>
+                {describeDelivery(initialOrder.deliveryMethod || 'none', deliveryFee, { urgent: initialOrder.relay?.urgent }).label}
+                {' · '}{formatCurrency(deliveryFee)}. The saved delivery option and charge are retained.
+              </p>
+            ) : <OrderDeliveryPicker delivery={delivery} paidNow={paidNow} />}
           </div>
 
           {/* ── 4. Payment ────────────────────────────────── */}
           <div>
-            <p className={styles.orderBlockTitle}>4 · Payment</p>
+            <p className={styles.orderBlockTitle}>5 · Payment</p>
 
             {initialOrder && <p className={styles.hint}>Payment status is managed with Mark paid / Mark unpaid in the Orders table.</p>}
             <div className={styles.segmented}>
@@ -1141,6 +1145,10 @@ export function CreateOrderModal({ products, initialOrder, onClose, onCreated, o
             <div className={styles.totalsRow}>
               <span>Items</span>
               <span className={styles.totalsValue}>{formatCurrency(subtotal)}</span>
+            </div>
+            <div className={styles.totalsRow}>
+              <span>Delivery</span>
+              <span className={styles.totalsValue}>{!initialOrder && !delivery.form.mode ? 'Choose an option' : formatCurrency(deliveryFee)}</span>
             </div>
             {bulkSaving > 0 && (
               <div className={styles.totalsRow}>
