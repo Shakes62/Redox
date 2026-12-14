@@ -361,7 +361,7 @@ export function ProductDetail({ product }: ProductDetailProps) {
                 <>
                   <strong>✓ Wholesale price applied</strong>
                   <span>
-                    All {totalQuantity} pieces at {formatCurrency(bulkRule.unitPrice)} each — you&apos;re saving{' '}
+                    All {totalQuantity} pieces at {formatCurrency(bulkRule.unitPrice)} each. You&apos;re saving{' '}
                     {formatCurrency(savingPerUnit(product) * totalQuantity)}.
                   </span>
                 </>
@@ -370,7 +370,7 @@ export function ProductDetail({ product }: ProductDetailProps) {
                   <strong>Buy {bulkRule.minQuantity}+ and pay {formatCurrency(bulkRule.unitPrice)} each</strong>
                   <span>
                     Save {formatCurrency(savingPerUnit(product))} per piece ({savingPercent(product)}% off). Mix any sizes and colours
-                    {totalQuantity > 0 && bulkUnitsAway > 0 ? ` — add ${bulkUnitsAway} more to unlock it.` : '.'}
+                    {totalQuantity > 0 && bulkUnitsAway > 0 ? `. Add ${bulkUnitsAway} more to unlock it.` : '.'}
                   </span>
                 </>
               )}

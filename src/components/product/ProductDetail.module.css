@@ -7,6 +7,7 @@
 }
 
 .panel {
+  min-width: 0;
   width: 100%;
   max-width: 650px;
   animation: fadeUp var(--duration-slow) var(--ease-out);
@@ -115,6 +116,7 @@
 
 .optionHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
@@ -123,6 +125,7 @@
 
 .optionTitle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 0;
@@ -131,6 +134,7 @@
 }
 
 .optionValue {
+  overflow-wrap: anywhere;
   color: var(--fg-2);
   font-weight: 500;
 }
@@ -293,6 +297,7 @@
 
 .colorCardLabel {
   display: block;
+  overflow-wrap: anywhere;
   border-top: 1px solid var(--border);
   padding: 10px 8px;
   color: var(--fg-2);
@@ -338,7 +343,10 @@
 
 .sizeInfo {
   display: grid;
+  min-width: 0;
+  flex: 1;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 
 .sizeInfo strong {
@@ -394,6 +402,7 @@
 }
 
 .soldOutTag {
+  flex-shrink: 0;
   border-radius: var(--radius-full);
   background: var(--danger-soft);
   color: var(--danger);

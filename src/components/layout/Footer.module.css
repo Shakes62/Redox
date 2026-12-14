@@ -132,6 +132,16 @@
   transform: translateY(-2px);
 }
 
+.whatsapp,
+.whatsapp:hover {
+  width: auto;
+  border-color: #25d366;
+  background: #25d366;
+  color: #062b14;
+  padding: 0 18px;
+  font-weight: 700;
+}
+
 @media (max-width: 640px) {
   .footer {
     padding-top: var(--space-5);

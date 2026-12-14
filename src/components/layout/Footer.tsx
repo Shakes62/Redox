@@ -14,9 +14,7 @@ const SOCIALS = [
   {
     href: 'https://wa.me/233558058348',
     label: 'WhatsApp',
-    icon: (
-      <path d="M12 3.2a8.7 8.7 0 0 0-7.5 13.1L3.3 20.8l4.6-1.2A8.7 8.7 0 1 0 12 3.2Zm4.7 12.3c-.2.6-1.2 1.2-1.7 1.2-.4.1-1 .1-1.6-.1-.4-.1-.9-.3-1.5-.6-2.6-1.1-4.3-3.8-4.4-4-.1-.2-1-1.4-1-2.6s.6-1.9.9-2.1c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.5 1.9 1 .9 1.9 1.2 2.2 1.3.3.1.4.1.6-.1l.8-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.1.1.6-.1 1.2Z" fill="currentColor" />
-    )
+    icon: null
   },
   {
     href: 'https://tiktok.com/@redoxdesignx',
@@ -66,8 +64,8 @@ export function Footer() {
           <p className={styles.copy}>&copy; 2026 REDOXDESIGNX &middot; Zero restocks</p>
           <div className={styles.socials}>
             {SOCIALS.map((social) => (
-              <a aria-label={social.label} className={styles.social} href={social.href} key={social.label} rel="noopener noreferrer" target="_blank" title={social.label}>
-                <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">{social.icon}</svg>
+              <a aria-label={social.label} className={social.icon ? styles.social : `${styles.social} ${styles.whatsapp}`} href={social.href} key={social.label} rel="noopener noreferrer" target="_blank" title={social.label}>
+                {social.icon ? <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18">{social.icon}</svg> : social.label}
               </a>
             ))}
           </div>
