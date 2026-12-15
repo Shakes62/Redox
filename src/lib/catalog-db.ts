@@ -193,7 +193,10 @@ async function ensureProductsSchema(): Promise<void> {
 export const getDbProducts = cache(async (): Promise<Product[]> => {
   if (!isDbConfigured) return mockProducts;
   try {
-    await ensureProductsSchema();
+    // No ensureProductsSchema() on reads: `SELECT *` works on an older table and
+    // mapProductRow defaults the newer columns, while the ALTER TABLE it runs
+    // would add a locking round trip to the first page view of every new server
+    // instance. Writes still bring the schema up to date.
     const rows = await sql`SELECT * FROM products ORDER BY created_at DESC`;
     return rows.map(mapProductRow);
   } catch (error) {
@@ -220,7 +223,7 @@ export const getDbProduct = cache(async (slug: string): Promise<Product | undefi
   if (!isDbConfigured) return findInMock();
 
   try {
-    await ensureProductsSchema();
+    // Read-only, so no ensureProductsSchema(): see getDbProducts.
     const rows = await sql`
       SELECT * FROM products 
       WHERE slug = ${decoded} 

@@ -27,7 +27,8 @@ export const customerSchema = z.object({
   customerName: z.string().trim().min(2).max(255),
   customerPhone: z.string().trim().min(8).max(100),
   customerEmail: z.string().trim().email().max(255),
-  shippingAddress: z.string().trim().min(5).max(500),
+  // 2, not 5: station delivery outside Accra asks only for the town ("Ho").
+  shippingAddress: z.string().trim().min(2).max(500),
   shippingCity: z.string().trim().min(2).max(255),
   deliveryMethod: z.enum(['standard', 'urgent']).optional(),
   /** A town from the merchant's delivery list. Its price is looked up server-side. */

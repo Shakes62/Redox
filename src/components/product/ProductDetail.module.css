@@ -13,6 +13,11 @@
   animation: fadeUp var(--duration-slow) var(--ease-out);
 }
 
+/* The server copy taking over from the instant preview: no second entrance. */
+.panelSettled {
+  animation: none;
+}
+
 .name {
   margin: 0;
   font-family: var(--font-display);
@@ -651,4 +656,37 @@
   .colorGrid {
     scroll-behavior: auto;
   }
+}
+
+/* ── Loading skeleton (products/[slug]/loading.tsx) ─────────── */
+.skeletonTitle {
+  width: 70%;
+  height: clamp(2rem, 6vw, 3.25rem);
+  margin-bottom: var(--space-4, 16px);
+  border-radius: 6px;
+}
+
+.skeletonLine {
+  width: 100%;
+  height: 1rem;
+  margin-bottom: var(--space-3, 12px);
+  border-radius: 4px;
+}
+
+.skeletonRail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3, 12px);
+  margin: var(--space-6, 32px) 0;
+}
+
+.skeletonRail > * {
+  aspect-ratio: 4 / 5;
+  border-radius: 8px;
+}
+
+.skeletonBlock {
+  width: 100%;
+  height: 220px;
+  border-radius: 8px;
 }

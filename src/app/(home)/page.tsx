@@ -1,6 +1,6 @@
 import { ProductCard } from '@/components/product/ProductCard';
 import { getVisibleDbProducts } from '@/lib/catalog-db';
-import styles from './pages.module.css';
+import styles from '../pages.module.css';
 
 export const dynamic = 'force-dynamic';
 

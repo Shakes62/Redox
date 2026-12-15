@@ -18,6 +18,7 @@ import {
   activeLocations,
   describeDelivery,
   GHANA_REGIONS,
+  isStationRegion,
   locationLabel,
   quoteCheckoutDelivery
 } from '@/lib/delivery';
@@ -178,8 +179,11 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
     if (regionMode && !delivery.region) next.region = 'Choose your region.';
     if (!regionMode && !location) next.location = 'Choose your town or city.';
     // The address box appears once a place is chosen, so only ask for it then.
-    if ((regionMode ? delivery.region : location) && delivery.address.trim().length < 5) {
-      next.address = 'Add a little more detail (at least 5 characters).';
+    // Station delivery outside Accra only needs the town, and "Ho" is a whole town.
+    const townOnly = regionMode && Boolean(delivery.region) && isStationRegion(delivery.region, settings);
+    const minLength = townOnly ? 2 : 5;
+    if ((regionMode ? delivery.region : location) && delivery.address.trim().length < minLength) {
+      next.address = townOnly ? 'Enter your town.' : 'Add a little more detail (at least 5 characters).';
     }
     return next;
   };

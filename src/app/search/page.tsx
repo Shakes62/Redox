@@ -16,8 +16,7 @@ export const metadata = buildMetadata({
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const query = (await searchParams)?.q || '';
-  const products = await getVisibleDbProducts();
-  const collections = await getDbCollections();
+  const [products, collections] = await Promise.all([getVisibleDbProducts(), getDbCollections()]);
 
   return (
     <>

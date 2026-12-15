@@ -24,15 +24,22 @@ import {
   savingPercent,
   unitsUntilWholesale
 } from '@/lib/wholesale';
+import { wasJustPreviewed } from '@/lib/product-preview';
 import styles from './ProductDetail.module.css';
 
 interface ProductDetailProps {
   product: Product;
+  /** Rendered from the card's data while the server copy is on its way. */
+  preview?: boolean;
 }
 
 type Quantities = Record<string, Record<string, number>>;
 
-export function ProductDetail({ product }: ProductDetailProps) {
+export function ProductDetail({ product, preview = false }: ProductDetailProps) {
+  // The instant preview already played the entrance; the server copy replacing
+  // it must look like the same page, not fade in a second time.
+  const [skipEntrance] = useState(() => !preview && wasJustPreviewed(product.id));
+
   const safeColors = useMemo(
     () => (Array.isArray(product.colors) && product.colors.length > 0 ? product.colors : ['Default']),
     [product.colors]
@@ -287,7 +294,7 @@ export function ProductDetail({ product }: ProductDetailProps) {
   return (
     <>
       <section className={styles.pdp}>
-        <div className={styles.panel}>
+        <div className={skipEntrance ? `${styles.panel} ${styles.panelSettled}` : styles.panel}>
           <h1 className={styles.name}>{product.name}</h1>
           <div className={styles.rating}>
             <StarIcon height={16} width={16} />

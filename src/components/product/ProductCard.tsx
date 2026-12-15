@@ -2,11 +2,12 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { HeartIcon } from '@/components/ui/Icons';
 import { formatCurrency } from '@/lib/format';
 import { getProductStockSummary } from '@/lib/inventory';
+import { rememberProduct } from '@/lib/product-preview';
 import { getWholesaleRule } from '@/lib/wholesale';
 import { useWishlistStore } from '@/store/wishlist.store';
 import type { Product } from '@/types/product';
@@ -42,6 +43,11 @@ export function ProductCard({ product, priority = false }: ProductCardProps) {
     product.secondaryImage
   ].find((image) => Boolean(image && image !== primaryImage));
   const hasAlternateImage = Boolean(secondaryImage && secondaryImage !== primaryImage);
+
+  // Lets the product page open instantly from this card's data (see product-preview).
+  useEffect(() => {
+    rememberProduct(product);
+  }, [product]);
 
   return (
     <article className={styles.card}>
