@@ -40,6 +40,7 @@ Only the selected provider key is used. Claude defaults to `claude-haiku-5-5`; G
 | `SUPPORT_CONTACT` | Recommended | A real email, phone or support channel for questions the bot cannot answer |
 | `KAPSO_API_KEY` | Yes for WhatsApp | Create in Kapso Integrations → API keys |
 | `KAPSO_PHONE_NUMBER_ID` | Yes for WhatsApp | Phone number ID from Kapso; the provided ID is `1522336220952708`. It is different from the display number `+1 555-824-9204` |
+| `KAPSO_BUSINESS_PHONE_NUMBER` | Optional | Connected business display number (defaults to `+1 555-824-9204` for this setup). The bot blocks replies to its own number |
 | `KAPSO_WEBHOOK_SECRET` | Yes for WhatsApp | Set this in the Kapso webhook and here; use a fresh random secret |
 | `KAPSO_BASE_URL` | No | Defaults to `https://api.kapso.ai/meta/whatsapp` |
 | `BOT_ACCESS_SECRET` | Only for `/mcp` | Separate random 32-byte secret if you expose MCP to an external coding agent or client; it is not the website secret or webhook secret |
