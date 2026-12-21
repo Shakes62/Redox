@@ -63,6 +63,7 @@ const mocks = {
   '@/lib/relay-dispatch': mockModule('export const queueRelayDispatch = (order) => s.queued.push(order);'),
   '@/lib/relay': mockModule(`
     export const isRelayConfigured = () => true;
+    export const getRelayLandmarks = async () => ({ landmarks: s.landmarks || [], attribution: "" });
     export class RelayError extends Error {}
     export const quoteRelay = async (input) => {
       s.quotes.push(input);

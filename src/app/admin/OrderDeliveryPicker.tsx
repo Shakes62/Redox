@@ -7,7 +7,7 @@ import { RelayLogo } from '@/components/delivery/RelayLogo';
 import { activeLocations, GHANA_REGIONS, OUTSIDE_ACCRA_STATION_DELIVERY_FEE, quoteCheckoutDelivery } from '@/lib/delivery';
 import { formatCurrency } from '@/lib/format';
 import { adminDeliverySchema } from '@/lib/order-schema';
-import type { RelayAreaOption } from '@/lib/relay-shared';
+import type { RelayAreaOption, RelayLandmarkOption } from '@/lib/relay-shared';
 import { useDeliverySettings } from '@/lib/use-delivery-settings';
 import { useRelayCatalog } from '@/lib/use-relay-catalog';
 import styles from '@/components/cart/CartDrawer.module.css';
@@ -22,12 +22,13 @@ interface DeliveryForm {
   station: string;
   speed: 'standard' | 'urgent';
   relayOption: RelayAreaOption | null;
+  relayLandmark: RelayLandmarkOption | null;
   relayDigital: string;
 }
 
 const emptyDelivery: DeliveryForm = {
   mode: '', locationId: '', unlisted: false, region: '', address: '', station: '',
-  speed: 'standard', relayOption: null, relayDigital: ''
+  speed: 'standard', relayOption: null, relayLandmark: null, relayDigital: ''
 };
 
 /** Uses the storefront catalog, pickers and pricing; never an editable delivery charge. */
@@ -44,7 +45,7 @@ export function useOrderDelivery(customerName: string, customerPhone: string) {
   const urgent = form.speed === 'urgent' && (form.mode !== 'relay' || (settings.relay.urgent && catalog.urgentFee > 0));
   const quote = quoteCheckoutDelivery({ locationId: regionMode ? undefined : form.locationId, region: form.region, requested: urgent ? 'urgent' : 'standard' }, settings);
   const estimatedFee = form.mode === 'relay'
-    ? form.relayOption ? Math.round((form.relayOption.price + (urgent ? catalog.urgentFee : 0)) * 100) / 100 : 0
+    ? form.relayOption ? Math.round(((form.relayLandmark?.price ?? form.relayOption.price) + (urgent ? catalog.urgentFee : 0)) * 100) / 100 : 0
     : form.mode === 'outside-accra' ? OUTSIDE_ACCRA_STATION_DELIVERY_FEE
       : form.mode === 'standard' ? quote.fee : 0;
   const selection = {
@@ -53,7 +54,7 @@ export function useOrderDelivery(customerName: string, customerPhone: string) {
     shippingAddress: (form.mode === 'outside-accra' ? form.station : form.mode === 'pickup' ? '' : form.address).trim(),
     shippingCity: form.mode === 'relay' ? `${form.relayOption?.area || ''}, Greater Accra`
       : form.mode === 'pickup' ? '' : form.mode === 'standard' ? quote.shippingCity : form.region,
-    ...(form.mode === 'relay' ? { relayArea: form.relayOption?.area, relayDigital: form.relayDigital.trim() } : {}),
+    ...(form.mode === 'relay' ? { relayArea: form.relayOption?.area, relayLandmark: form.relayLandmark || undefined, relayDigital: form.relayDigital.trim() } : {}),
     ...(form.mode === 'standard' && !regionMode ? { deliveryLocationId: location?.id } : {})
   };
   const signature = JSON.stringify(selection);
@@ -88,7 +89,7 @@ export function useOrderDelivery(customerName: string, customerPhone: string) {
 export function OrderDeliveryPicker({ delivery, paidNow }: { delivery: ReturnType<typeof useOrderDelivery>; paidNow: boolean }) {
   const { form, settings, loading, catalog, relayEnabled, regionMode, location, quote, update, switchMode } = delivery;
   const choices = [
-    ...(relayEnabled && !loading ? [{ mode: 'relay' as const, label: 'Relay Dispatch', detail: 'Delivery across Accra in 24–48 hours' }] : []),
+    ...(relayEnabled && !loading ? [{ mode: 'relay' as const, label: 'Relay Dispatch', detail: 'Delivery across Accra in 24 hours' }] : []),
     ...(!loading && settings.otherDeliveryEnabled ? [{ mode: 'standard' as const, label: 'Other delivery', detail: 'Listed places and regional options' }] : []),
     { mode: 'outside-accra' as const, label: 'Outside Accra', detail: `Station delivery · ${formatCurrency(OUTSIDE_ACCRA_STATION_DELIVERY_FEE)}` },
     { mode: 'pickup' as const, label: 'Customer collection', detail: 'Collected in person · no delivery fee' }
@@ -110,7 +111,7 @@ export function OrderDeliveryPicker({ delivery, paidNow }: { delivery: ReturnTyp
         <>
           <RelayPicker address={form.address} catalog={catalog} digital={form.relayDigital} errors={{}}
             onChange={update} onUseOther={() => switchMode(settings.otherDeliveryEnabled ? 'standard' : 'outside-accra')}
-            onUseOutsideAccra={() => switchMode('outside-accra')} option={form.relayOption} speed={form.speed} urgentAllowed={settings.relay.urgent} />
+            onUseOutsideAccra={() => switchMode('outside-accra')} option={form.relayOption} landmark={form.relayLandmark} speed={form.speed} urgentAllowed={settings.relay.urgent} />
           <p className={styles.infoNote}>
             <RelayLogo size={14} />{' '}
             {!paidNow ? 'The rider can be booked after payment is confirmed.'

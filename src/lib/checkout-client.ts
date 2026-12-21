@@ -1,4 +1,5 @@
 import { loadPaystackScript } from '@/lib/paystack';
+import type { RelayLandmark } from '@/lib/relay-shared';
 import type { OrderItem } from '@/types/product';
 
 /**
@@ -28,6 +29,7 @@ export interface CheckoutCustomer {
   deliveryLocationId?: string;
   /** A Greater Accra town for a Relay rider; the server asks Relay for the price. */
   relayArea?: string;
+  relayLandmark?: RelayLandmark;
   relayDigital?: string;
   expectedDeliveryFee?: number;
 }
@@ -35,11 +37,13 @@ export interface CheckoutCustomer {
 /** A refused checkout, with the server's reason code when it gave one. */
 export class CheckoutError extends Error {
   code?: string;
+  deliveryFee?: number;
 
-  constructor(message: string, code?: string) {
+  constructor(message: string, code?: string, deliveryFee?: number) {
     super(message);
     this.name = 'CheckoutError';
     this.code = code;
+    this.deliveryFee = deliveryFee;
   }
 }
 
@@ -190,6 +194,7 @@ export async function startCheckout(
       outsideAccraStation: customer.outsideAccraStation,
       deliveryLocationId: customer.deliveryLocationId,
       relayArea: customer.relayArea,
+      relayLandmark: customer.relayLandmark,
       relayDigital: customer.relayDigital,
       expectedDeliveryFee: customer.expectedDeliveryFee,
       items: lines,
@@ -202,7 +207,8 @@ export async function startCheckout(
   if (!response.ok || !data?.success) {
     throw new CheckoutError(
       data?.error || 'We could not start your checkout. Please try again.',
-      typeof data?.code === 'string' ? data.code : undefined
+      typeof data?.code === 'string' ? data.code : undefined,
+      typeof data?.deliveryFee === 'number' && Number.isFinite(data.deliveryFee) && data.deliveryFee >= 0 && data.deliveryFee <= 10000 ? data.deliveryFee : undefined
     );
   }
 

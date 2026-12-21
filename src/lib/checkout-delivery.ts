@@ -6,8 +6,8 @@ import {
   type DeliverySettings
 } from '@/lib/delivery';
 import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
-import { isRelayConfigured, quoteRelay, RelayError } from '@/lib/relay';
-import { normalizeGhanaPostAddress, type RelayOrderInfo } from '@/lib/relay-shared';
+import { getRelayLandmarks, isRelayConfigured, quoteRelay, RelayError } from '@/lib/relay';
+import { normalizeGhanaPostAddress, type RelayLandmark, type RelayOrderInfo } from '@/lib/relay-shared';
 
 export interface CheckoutDeliveryInput {
   deliveryLocationId?: string;
@@ -17,6 +17,7 @@ export interface CheckoutDeliveryInput {
   outsideAccraStation?: boolean;
   /** A Greater Accra town from Relay's list. Its presence means "deliver with Relay". */
   relayArea?: string;
+  relayLandmark?: RelayLandmark;
   relayDigital?: string;
   customerPhone: string;
 }
@@ -25,7 +26,7 @@ export type ServerDeliveryQuote = CheckoutDeliveryQuote & {
   /** HTTP status for `error`: 400 for the customer to fix, 503 when Relay is unreachable. */
   status?: number;
   /** `relay_unavailable`: the shop switched Relay off; the browser moves the customer to other delivery. */
-  code?: 'relay_unavailable';
+  code?: 'relay_unavailable' | 'relay_landmark_changed';
   relay?: RelayOrderInfo;
 };
 
@@ -38,6 +39,9 @@ export async function quoteDeliveryForCheckout(
   input: CheckoutDeliveryInput,
   settings: DeliverySettings
 ): Promise<ServerDeliveryQuote> {
+  if (input.relayLandmark && (!input.relayArea || input.outsideAccraStation)) {
+    return { method: 'none', fee: 0, shippingCity: input.shippingCity, error: 'Choose a Relay area for this landmark.', status: 400 };
+  }
   if (input.outsideAccraStation) {
     const region = input.shippingCity.trim();
     if (!GHANA_REGIONS.includes(region as (typeof GHANA_REGIONS)[number]) || region === 'Greater Accra') {
@@ -90,13 +94,22 @@ export async function quoteDeliveryForCheckout(
   if (digital === null) return fail('Check your GhanaPost GPS address, e.g. GA-123-4567.');
 
   try {
-    const quote = await quoteRelay({ area: input.relayArea, urgent });
+    let landmark: RelayLandmark | undefined;
+    if (input.relayLandmark) {
+      const { landmarks } = await getRelayLandmarks(input.relayArea);
+      const selected = input.relayLandmark;
+      const listed = landmarks.find((item) => item.name === selected.name && item.lat === selected.lat && item.lng === selected.lng);
+      if (!listed) return fail('That landmark is no longer listed. Please choose it again or enter directions.', 409, 'relay_landmark_changed');
+      landmark = { name: listed.name, lat: listed.lat, lng: listed.lng };
+    }
+    const quote = await quoteRelay({ area: input.relayArea, ...(landmark ? { lat: landmark.lat, lng: landmark.lng } : {}), urgent });
     return {
       method: 'relay',
       fee: quote.price,
       shippingCity: `${quote.area}, Greater Accra`,
       relay: {
         area: quote.area,
+        ...(landmark ? { landmark } : {}),
         ...(digital ? { digital } : {}),
         urgent,
         quotedPrice: quote.price,

@@ -25,6 +25,12 @@ export const orderExtraSchema = z.object({
   amount: z.number().positive().max(1_000_000)
 });
 
+export const relayLandmarkSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180)
+});
+
 export const customerSchema = z.object({
   customerName: z.string().trim().min(2).max(255),
   customerPhone: z.string().trim().min(8).max(100),
@@ -37,6 +43,7 @@ export const customerSchema = z.object({
   deliveryLocationId: z.string().trim().min(1).max(60).optional(),
   /** A Greater Accra town for a Relay Dispatch rider. Priced live by Relay, server-side. */
   relayArea: z.string().trim().min(2).max(120).optional(),
+  relayLandmark: relayLandmarkSchema.optional(),
   /** Optional GhanaPost GPS address for the rider. */
   relayDigital: z.string().trim().max(20).optional()
 });
@@ -133,6 +140,7 @@ export const adminDeliverySchema = z.object({
   deliveryMethod: customerSchema.shape.deliveryMethod,
   deliveryLocationId: customerSchema.shape.deliveryLocationId,
   relayArea: customerSchema.shape.relayArea,
+  relayLandmark: customerSchema.shape.relayLandmark,
   relayDigital: customerSchema.shape.relayDigital,
   expectedDeliveryFee: z.number().finite().min(0).max(10000),
   customerName: adminOrderBaseSchema.shape.customerName,
@@ -141,7 +149,7 @@ export const adminDeliverySchema = z.object({
   shippingCity: adminOrderBaseSchema.shape.shippingCity
 }).superRefine((input, ctx) => {
   const issue = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message });
-  if (input.deliveryMode !== 'relay' && (input.relayArea || input.relayDigital)) {
+  if (input.deliveryMode !== 'relay' && (input.relayArea || input.relayDigital || input.relayLandmark)) {
     issue('relayArea', 'Choose Relay Dispatch to use a Relay area.');
   }
   if (input.deliveryMode !== 'standard' && input.deliveryLocationId) {

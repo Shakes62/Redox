@@ -1,19 +1,21 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { RelayLandmarks } from './RelayLandmarks';
 import { RelayBadge, RelayLogo } from '@/components/delivery/RelayLogo';
 import { CheckIcon, LocateIcon, SearchIcon } from '@/components/ui/Icons';
 import { formatCurrency } from '@/lib/format';
-import type { RelayAreaOption } from '@/lib/relay-shared';
+import type { RelayAreaOption, RelayLandmarkOption } from '@/lib/relay-shared';
 import type { RelayCatalogState } from '@/lib/use-relay-catalog';
 import styles from './CartDrawer.module.css';
 
-export type RelayPatch = Partial<{ relayOption: RelayAreaOption | null; speed: 'standard' | 'urgent'; address: string; relayDigital: string }>;
+export type RelayPatch = Partial<{ relayOption: RelayAreaOption | null; relayLandmark: RelayLandmarkOption | null; speed: 'standard' | 'urgent'; address: string; relayDigital: string }>;
 
 interface RelayPickerProps {
   catalog: RelayCatalogState;
   urgentAllowed: boolean;
   option: RelayAreaOption | null;
+  landmark: RelayLandmarkOption | null;
   speed: 'standard' | 'urgent';
   address: string;
   digital: string;
@@ -43,7 +45,7 @@ function minutesText(option: RelayAreaOption) {
   return option.minutes ? `~${option.minutes} min ride` : '';
 }
 
-export function RelayPicker({ catalog, urgentAllowed, option, speed, address, digital, errors, onChange, onUseOther, onUseOutsideAccra }: RelayPickerProps) {
+export function RelayPicker({ catalog, urgentAllowed, option, landmark, speed, address, digital, errors, onChange, onUseOther, onUseOutsideAccra }: RelayPickerProps) {
   const [search, setSearch] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -121,7 +123,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
   };
 
   const pick = (area: RelayAreaOption) => {
-    onChange({ relayOption: area });
+    onChange(option?.area === area.area ? { relayOption: area } : { relayOption: area, relayLandmark: null, address: '' });
     setChoosing(false);
     setSearch('');
     setShowAll(false);
@@ -189,7 +191,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
           <div className={styles.chosenText}>
             <small>Delivering to</small>
             <strong>{option.area}</strong>
-            <span>{['24–48 hours', minutesText(option)].filter(Boolean).join(' · ')}</span>
+            <span>{['24 hours', minutesText(option)].filter(Boolean).join(' · ')}</span>
           </div>
           <div className={styles.chosenSide}>
             <span className={styles.locationPrice}>{formatCurrency(option.price)}</span>
@@ -278,7 +280,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
             <input checked={speed !== 'urgent'} name="relay-speed" onChange={() => onChange({ speed: 'standard' })} type="radio" />
             <span>
               <strong>Standard</strong>
-              <small>24–48 hours across Accra</small>
+              <small>24 hours across Accra</small>
             </span>
             <em>{formatCurrency(option!.price)}</em>
           </label>
@@ -295,8 +297,11 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
 
       {!showChooser && (
         <>
+          <RelayLandmarks area={option!.area} key={option!.area} selected={landmark}
+            onRefresh={(picked) => onChange({ relayLandmark: picked })}
+            onChange={(picked) => onChange({ relayLandmark: picked, address: picked ? `${picked.name}, ${option!.area}` : '' })} />
           <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="checkout-address">Nearby Landmark</label>
+            <label className={styles.fieldLabel} htmlFor="checkout-address">Delivery directions</label>
             <input
               aria-describedby={errors.address ? 'checkout-address-error' : undefined}
               aria-invalid={Boolean(errors.address)}
@@ -306,7 +311,7 @@ export function RelayPicker({ catalog, urgentAllowed, option, speed, address, di
               id="checkout-address"
               maxLength={300}
               onChange={(event) => onChange({ address: event.target.value })}
-              placeholder="e.g. Behind the Methodist church, School, Hotel, etc."
+              placeholder="House, street or directions for the rider"
               type="text"
               value={address}
             />

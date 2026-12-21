@@ -109,7 +109,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: delivery.error, code: delivery.code }, { status: delivery.status || 400 });
     }
     if (input.expectedDeliveryFee !== undefined && Math.abs(input.expectedDeliveryFee - delivery.fee) > 0.001) {
-      return NextResponse.json({ error: 'Delivery options changed. Refresh the page to see the current price before paying.' }, { status: 409 });
+      return NextResponse.json({ error: 'The delivery price changed. Review the updated total before paying.', code: 'delivery_price_changed', deliveryFee: delivery.fee }, { status: 409 });
     }
     const grandTotal = Math.round((draft.grandTotal + delivery.fee) * 100) / 100;
 

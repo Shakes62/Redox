@@ -1,4 +1,4 @@
-import type { RelayApiDelivery, RelayAreaOption } from './relay-shared.ts';
+import { parseRelayLandmark, type RelayApiDelivery, type RelayAreaOption, type RelayLandmarkOption } from './relay-shared.ts';
 
 /**
  * Server-side client for the Relay Dispatch API (https://relay.shabs.dev/developers).
@@ -232,6 +232,34 @@ export async function searchRelayPlaces(input: { q?: string; lat?: number; lng?:
   };
 }
 
+/** Relay prices every landmark at its own coordinates. Never accept a browser-supplied price. */
+export async function getRelayLandmarks(area: string): Promise<{ landmarks: RelayLandmarkOption[]; attribution: string }> {
+  const data = await relayRequest<{ landmarks?: unknown; attribution?: unknown }>(
+    '/landmarks', { query: { area: area.trim() }, timeoutMs: 8000 }
+  );
+  if (!data || !Array.isArray(data.landmarks)) {
+    throw new RelayError('invalid_response', 'Relay did not return a landmark list.', 502);
+  }
+  const seen = new Set<string>();
+  const landmarks = data.landmarks.flatMap((raw: unknown): RelayLandmarkOption[] => {
+    const landmark = parseRelayLandmark(raw);
+    if (!landmark) return [];
+    const item = raw as Record<string, unknown>;
+    if (typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price < 0 || item.price > 10000) return [];
+    const key = `${landmark.name}:${landmark.lat}:${landmark.lng}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ ...landmark, price: Math.round(item.price * 100) / 100,
+      kind: typeof item.kind === 'string' ? item.kind.slice(0, 80) : '',
+      minutes: typeof item.duration_min === 'number' && Number.isFinite(item.duration_min) && item.duration_min >= 0
+        ? Math.round(item.duration_min) : null }];
+  }).slice(0, 10);
+  if (data.landmarks.length > 0 && landmarks.length === 0) {
+    throw new RelayError('invalid_response', 'Relay returned invalid landmarks.', 502);
+  }
+  return { landmarks, attribution: typeof data.attribution === 'string' ? data.attribution.slice(0, 200) : '© OpenStreetMap contributors' };
+}
+
 export interface RelayQuote {
   price: number;
   area: string;
@@ -241,7 +269,7 @@ export interface RelayQuote {
 }
 
 /** The exact price of a delivery from the shop to this town. "The quote is exactly what the delivery costs." */
-export async function quoteRelay(input: { area: string; urgent: boolean }): Promise<RelayQuote> {
+export async function quoteRelay(input: { area: string; lat?: number; lng?: number; urgent: boolean }): Promise<RelayQuote> {
   const data = await relayRequest<{
     price?: number;
     zone?: string;
@@ -250,7 +278,7 @@ export async function quoteRelay(input: { area: string; urgent: boolean }): Prom
     dropoff?: { area?: string };
   }>('/quote', {
     method: 'POST',
-    body: { dropoff: { area: input.area }, urgent: input.urgent },
+    body: { dropoff: { area: input.area, ...(input.lat !== undefined && input.lng !== undefined ? { lat: input.lat, lng: input.lng } : {}) }, urgent: input.urgent },
     timeoutMs: 10_000
   });
   if (typeof data.price !== 'number' || !Number.isFinite(data.price)) {

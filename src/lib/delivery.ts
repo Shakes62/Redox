@@ -13,7 +13,7 @@ export type GhanaRegion = (typeof GHANA_REGIONS)[number];
  * - `standard`  free delivery to a bus station (unlisted town, eligible region).
  * - `urgent`    priority station delivery, charged on top.
  * - `none`      no scheduled option; the team calls to arrange delivery.
- * - `relay`     rider across Greater Accra in 24–48 hours, booked with Relay Dispatch.
+ * - `relay`     rider across Greater Accra in 24 hours, booked with Relay Dispatch.
  * - `station`   fixed GH₵10 delivery to a chosen station outside Greater Accra.
  */
 export type DeliveryMethod = 'none' | 'standard' | 'urgent' | 'location' | 'relay' | 'station';
@@ -306,7 +306,7 @@ export function describeDelivery(
         label: options.urgent ? RELAY_EXPRESS_LABEL : RELAY_DELIVERY_LABEL,
         detail: options.urgent
           ? 'Express rider across Accra. Tracking link by SMS.'
-          : 'Delivery across Accra in 24–48 hours. Tracking link by SMS.'
+          : 'Delivery across Accra in 24 hours. Tracking link by SMS.'
       };
     case 'urgent':
       return { label: URGENT_STATION_DELIVERY_LABEL, detail: 'Priority delivery. Our team will confirm the earliest time.' };

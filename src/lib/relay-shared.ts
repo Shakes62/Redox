@@ -1,5 +1,5 @@
 /**
- * Relay Dispatch: rider delivery across Greater Accra in 24–48 hours.
+ * Relay Dispatch: rider delivery across Greater Accra in 24 hours.
  * API guide: https://relay.shabs.dev/developers
  *
  * The parts of the integration that are pure data — no network, no secrets —
@@ -58,10 +58,33 @@ export interface RelayApiDelivery {
   created_at?: string;
 }
 
+/** A landmark selected from Relay's own list for a town. */
+export interface RelayLandmark {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface RelayLandmarkOption extends RelayLandmark {
+  kind: string;
+  price: number;
+  minutes: number | null;
+}
+
+export function parseRelayLandmark(value: unknown): RelayLandmark | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.name !== 'string' || !item.name.trim() || item.name.length > 120 ||
+    typeof item.lat !== 'number' || !Number.isFinite(item.lat) || Math.abs(item.lat) > 90 ||
+    typeof item.lng !== 'number' || !Number.isFinite(item.lng) || Math.abs(item.lng) > 180) return undefined;
+  return { name: item.name.replace(/\s+/g, ' ').trim(), lat: item.lat, lng: item.lng };
+}
+
 /** What an order remembers about its Relay delivery. Stored as JSON on the order. */
 export interface RelayOrderInfo {
   /** Drop-off town, as Relay names it. */
   area: string;
+  landmark?: RelayLandmark;
   /** GhanaPost GPS address, e.g. GA-123-4567. */
   digital?: string;
   urgent: boolean;
@@ -228,6 +251,7 @@ export function buildRelayDeliveryBody(order: DispatchableOrder) {
     dropoff: {
       area: relay.area,
       landmark: clip(order.shippingAddress, 300),
+      ...(relay.landmark ? { lat: relay.landmark.lat, lng: relay.landmark.lng } : {}),
       ...(digital ? { digital } : {})
     },
     item: relayItemSummary(order),
@@ -287,6 +311,7 @@ export function parseRelayInfo(value: unknown): RelayOrderInfo | undefined {
   const num = (key: string) => (typeof raw[key] === 'number' && Number.isFinite(raw[key]) ? (raw[key] as number) : undefined);
   return {
     area: raw.area,
+    ...(parseRelayLandmark(raw.landmark) ? { landmark: parseRelayLandmark(raw.landmark) } : {}),
     digital: text('digital'),
     urgent: raw.urgent === true,
     quotedPrice: num('quotedPrice') ?? 0,

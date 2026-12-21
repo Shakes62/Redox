@@ -28,7 +28,7 @@ import {
 import { formatCurrency } from '@/lib/format';
 import type { CustomerReceipt } from '@/lib/order-receipt';
 import { formatGhanaPhone, isValidGhanaPhone } from '@/lib/phone';
-import { normalizeGhanaPostAddress, type RelayAreaOption } from '@/lib/relay-shared';
+import { normalizeGhanaPostAddress, type RelayAreaOption, type RelayLandmarkOption } from '@/lib/relay-shared';
 import { useDeliverySettings } from '@/lib/use-delivery-settings';
 import { useRelayCatalog } from '@/lib/use-relay-catalog';
 import { effectiveUnitPrice } from '@/lib/wholesale';
@@ -57,6 +57,7 @@ interface DeliveryForm {
   speed: 'standard' | 'urgent';
   /** Relay's name for the customer's Accra town. */
   relayArea: string;
+  relayLandmark: RelayLandmarkOption | null;
   /** Optional GhanaPost GPS address for the rider. */
   relayDigital: string;
 }
@@ -87,6 +88,7 @@ function readSaved(): { details: Details; delivery: DeliveryForm } {
       station: '',
       speed: 'standard' as const,
       relayArea: '',
+      relayLandmark: null,
       relayDigital: ''
     }
   };
@@ -164,9 +166,12 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
   }, [delivery.relayArea, relayCatalog.areas, remotePick]);
   const relayExpress = settings.relay.urgent && relayCatalog.urgentFee > 0;
   const relayUrgent = isRelay && relayExpress && delivery.speed === 'urgent';
-  const relayFee = relayOption
-    ? Math.round((relayOption.price + (relayUrgent ? relayCatalog.urgentFee : 0)) * 100) / 100
+  const [updatedRelayFee, setUpdatedRelayFee] = useState<{ key: string; fee: number } | null>(null);
+  const relayChoice = JSON.stringify([delivery.relayArea, delivery.relayLandmark, relayUrgent]);
+  const estimatedRelayFee = relayOption
+    ? Math.round(((delivery.relayLandmark?.price ?? relayOption.price) + (relayUrgent ? relayCatalog.urgentFee : 0)) * 100) / 100
     : 0;
+  const relayFee = updatedRelayFee?.key === relayChoice ? updatedRelayFee.fee : estimatedRelayFee;
   const locations = useMemo(() => activeLocations(settings), [settings]);
   const hasLocations = locations.length > 0;
   const regionMode = !hasLocations || (delivery.unlisted && settings.allowUnlisted);
@@ -374,6 +379,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
           city: `${relayOption.area}, Greater Accra`,
           deliveryMethod: relayUrgent ? 'urgent' : 'standard',
           relayArea: relayOption.area,
+          relayLandmark: delivery.relayLandmark || undefined,
           relayDigital: normalizeGhanaPostAddress(delivery.relayDigital) || undefined,
           expectedDeliveryFee: relayFee
         }
@@ -422,6 +428,14 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
         goTo(1);
         window.setTimeout(() => setServerError('Accra delivery just went off. Please choose a delivery option below.'), 0);
         return;
+      }
+      if (error instanceof CheckoutError && error.code === 'delivery_price_changed' && error.deliveryFee !== undefined && isRelay) {
+        setUpdatedRelayFee({ key: relayChoice, fee: error.deliveryFee });
+        goTo(1);
+      }
+      if (error instanceof CheckoutError && error.code === 'relay_landmark_changed') {
+        updateDelivery({ relayLandmark: null, address: '' });
+        goTo(1);
       }
       setServerError(error instanceof Error ? error.message : 'We could not start your checkout. Please try again.');
       return;
@@ -539,7 +553,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                       <span className={styles.modeBadge}><LightningIcon size={11} /> Fastest</span>
                     </span>
                     <strong>Accra</strong>
-                    <small>24–48 hours{relayCatalog.fromPrice ? ` · from ${formatCurrency(relayCatalog.fromPrice).replace(/\.00$/, '')}` : ''}</small>
+                    <small>24 hours{relayCatalog.fromPrice ? ` · from ${formatCurrency(relayCatalog.fromPrice).replace(/\.00$/, '')}` : ''}</small>
                   </button>
                 )}
                 {settings.otherDeliveryEnabled && (
@@ -582,6 +596,7 @@ export function CheckoutFlow({ items, fromCart, onExit, exitLabel, onSuccess, on
                   onUseOther={() => switchMode(settings.otherDeliveryEnabled ? 'standard' : 'outside-accra')}
                   onUseOutsideAccra={() => switchMode('outside-accra')}
                   option={relayOption}
+                  landmark={delivery.relayLandmark}
                   speed={delivery.speed}
                   urgentAllowed={settings.relay.urgent}
                 />
